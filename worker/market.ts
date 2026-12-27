@@ -1,0 +1,146 @@
+// Live prices and price history. Finnhub is the main price source and Yahoo the backup.
+import type { Candles, Chart, MiniQuote, Quote, Range } from "../shared/types.ts";
+import { cached, getJson, Plain } from "./http.ts";
+
+export type Env = {
+  APP_PASSWORD?: string; FINNHUB_KEY?: string; SEC_CONTACT?: string; ASSETS: { fetch(r: Request | string): Promise<Response> };
+  LOGIN_LIMIT?: { limit(o: { key: string }): Promise<{ success: boolean }> };
+  /** The saved-data store (see store.ts). Optional, so everything else works without it. */
+  STORE?: { idFromName(name: string): unknown; get(id: any): { fetch(url: string, init?: RequestInit): Promise<Response> } };
+};
+
+const yahoo = (symbol: string, query: string) =>
+  getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?${query}`, { "User-Agent": "Mozilla/5.0" })
+    .then((j) => {
+      const r = j.chart?.result?.[0];
+      if (!r?.meta?.regularMarketPrice) throw new Plain("no price returned");
+      return r;
+    });
+
+async function fromFinnhub(symbol: string, key?: string): Promise<Quote> {
+  if (!key) throw new Plain("no key set");
+  const q = await getJson(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(symbol.replace("-", "."))}`, { "X-Finnhub-Token": key });
+  if (!q.c) throw new Plain("no price returned");
+  return { source: "Finnhub", price: q.c, previousClose: q.pc, time: q.t * 1000, checkedAt: Date.now() };
+}
+
+export const quote = (symbol: string, env: Env) => cached(`q:${symbol}`, 4, async (): Promise<Quote> => {
+  try {
+    return await fromFinnhub(symbol, env.FINNHUB_KEY);
+  } catch (e) {
+    const m = (await yahoo(symbol, "range=1d&interval=1d")).meta;
+    return { source: "Yahoo", price: m.regularMarketPrice, previousClose: m.chartPreviousClose, time: m.regularMarketTime * 1000, checkedAt: Date.now(), backup: `Finnhub: ${(e as Error).message}` };
+  }
+});
+
+const QUERY: Record<Range, [string, number]> = {
+  "1D": ["range=1d&interval=2m", 30],
+  "5D": ["range=5d&interval=15m", 120],
+  "1M": ["range=1mo&interval=1d", 900],
+  "6M": ["range=6mo&interval=1d", 900],
+  YTD: ["range=ytd&interval=1d", 900],
+  "1Y": ["range=1y&interval=1d&events=div", 900],
+  "5Y": ["range=5y&interval=1wk&events=div", 3600],
+  MAX: ["interval=1mo&period1=-2300000000&period2=9999999999&events=div", 3600],
+};
+
+export function toChart(range: Range, r: any): Chart {
+  const m = r.meta, q = r.indicators.quote[0] ?? {};
+  const points: [number, number][] = [];
+  (r.timestamp ?? []).forEach((t: number, i: number) => {
+    const c = q.close?.[i];
+    if (c != null && t > (points.at(-1)?.[0] ?? -Infinity)) points.push([t, Math.round(c * 1e4) / 1e4]);
+  });
+  const opened = (q.open ?? []).find((v: number | null) => v != null) ?? null;
+  return {
+    range, points, previousClose: range === "1D" ? m.chartPreviousClose ?? null : null,
+    market: {
+      dayHigh: m.regularMarketDayHigh ?? null, dayLow: m.regularMarketDayLow ?? null, volume: m.regularMarketVolume ?? null,
+      yearHigh: m.fiftyTwoWeekHigh ?? null, yearLow: m.fiftyTwoWeekLow ?? null, open: range === "1D" ? opened : null,
+    },
+    dividends: Object.values(r.events?.dividends ?? {}).map((d: any) => [d.date, d.amount] as [number, number]).sort((a, b) => a[0] - b[0]),
+  };
+}
+
+export const chart = (symbol: string, range: Range) =>
+  cached(`c:${symbol}:${range}`, QUERY[range][1], async () => toChart(range, await yahoo(symbol, QUERY[range][0])));
+
+// ---- Open, high, low, close and volume
+const DAY = 86400;
+/** Seconds in one bar, how long to keep the answer, and the ranges Yahoo has it for. */
+const BARS: Record<Candles["interval"], [number, number, Range[]]> = {
+  "1m": [60, 30, ["1D", "5D"]],
+  "5m": [300, 60, ["1D", "5D", "1M"]],
+  "15m": [900, 120, ["1D", "5D", "1M"]],
+  "1h": [3600, 300, ["1D", "5D", "1M", "6M", "YTD", "1Y"]],
+  "1d": [DAY, 300, ["5D", "1M", "6M", "YTD", "1Y", "5Y", "MAX"]],
+  "1wk": [7 * DAY, 900, ["6M", "YTD", "1Y", "5Y", "MAX"]],
+  "1mo": [30 * DAY, 900, ["6M", "YTD", "1Y", "5Y", "MAX"]],
+};
+const SPAN: Record<Range, string> = { "1D": "range=1d", "5D": "range=5d", "1M": "range=1mo", "6M": "range=6mo", YTD: "range=ytd", "1Y": "range=1y", "5Y": "range=5y", MAX: "period1=-2300000000&period2=9999999999" };
+export const isInterval = (v: string | null): v is Candles["interval"] => v !== null && Object.hasOwn(BARS, v);
+export const rangesFor = (interval: Candles["interval"]) => BARS[interval][2];
+
+const round = (v: number) => (Math.abs(v) < 1 ? Math.round(v * 1e6) / 1e6 : Math.round(v * 1e4) / 1e4);
+export function toCandles(symbol: string, interval: Candles["interval"], r: any): Candles {
+  const q = r.indicators?.quote?.[0] ?? {}, out: Candles = { symbol, interval, t: [], o: [], h: [], l: [], c: [], v: [] };
+  const step = BARS[interval][0], close = interval === "1d" ? DAY / 2 : interval === "1mo" ? 27 * DAY : interval === "1wk" ? 6 * DAY : step;
+  const times: number[] = r.timestamp ?? [];
+  for (let i = 0; i < times.length; i++) {
+    const t = times[i], o = q.open?.[i], h = q.high?.[i], l = q.low?.[i], c = q.close?.[i], n = out.t.length - 1;
+    if (o == null || h == null || l == null || c == null || t <= (out.t[n] ?? -Infinity)) continue;
+    // Yahoo ends with an extra bar for "now" that belongs to the bar before it.
+    if (i === times.length - 1 && n >= 0 && t - out.t[n] < close) {
+      out.h[n] = Math.max(out.h[n], round(h)); out.l[n] = Math.min(out.l[n], round(l)); out.c[n] = round(c);
+      continue;
+    }
+    out.t.push(t); out.o.push(round(o)); out.h.push(round(h)); out.l.push(round(l)); out.c.push(round(c)); out.v.push(q.volume?.[i] ?? 0);
+  }
+  return out;
+}
+export const candles = (symbol: string, interval: Candles["interval"], range: Range) =>
+  cached(`k:${symbol}:${interval}:${range}`, BARS[interval][1], async () => toCandles(symbol, interval, await yahoo(symbol, `interval=${interval}&${SPAN[range]}`)));
+
+// ---- Many prices at once, each with a small line for the day
+export function toMini(s: any): MiniQuote | null {
+  const points: number[] = [], times: number[] = [];
+  (s?.timestamp ?? []).forEach((t: number | null, i: number) => { const c = s.close?.[i]; if (t != null && c != null) { points.push(round(c)); times.push(t); } });
+  if (!points.length) return null;
+  // Asked for several days: keep the last one, and compare it with the close before it. Days split at about midnight in New York.
+  const date = (t: number) => Math.floor((t - 5 * 3600) / DAY), last = date(times.at(-1)!), start = times.findIndex((t) => date(t) === last), several = times.at(-1)! - times[0] > DAY;
+  const before = several ? points[start - 1] : s.previousClose ?? s.chartPreviousClose;
+  if (!before) return null;
+  return { price: s.fulldayPrice || points.at(-1)!, previousClose: round(before), time: times.at(-1)! * 1000, spark: several ? points.slice(start) : points };
+}
+const minis = new Map<string, { until: number; quote: MiniQuote }>();
+async function sparks(symbols: string[], span: string, found: Record<string, MiniQuote>) {
+  const groups: string[][] = [];
+  for (let i = 0; i < symbols.length; i += 20) groups.push(symbols.slice(i, i + 20));
+  const answers = await Promise.allSettled(groups.map((g) => getJson(`https://query1.finance.yahoo.com/v8/finance/spark?symbols=${g.map(encodeURIComponent).join(",")}&${span}`)));
+  answers.forEach((a, i) => {
+    if (a.status === "fulfilled") for (const symbol of groups[i]) { const m = toMini(a.value?.[symbol]); if (m) { found[symbol] = m; minis.set(symbol, { until: Date.now() + 20_000, quote: m }); } }
+  });
+  const failed = answers.find((a) => a.status === "rejected");
+  if (failed && answers.every((a) => a.status === "rejected")) throw (failed as PromiseRejectedResult).reason;
+}
+/** Prices for up to 50 symbols. Ones Yahoo doesn't know are left out. */
+export async function quotes(symbols: string[]): Promise<Record<string, MiniQuote>> {
+  const found: Record<string, MiniQuote> = {}, ask: string[] = [];
+  if (minis.size > 3000) minis.clear();
+  for (const s of symbols) { const hit = minis.get(s); if (hit && hit.until > Date.now()) found[s] = hit.quote; else ask.push(s); }
+  if (ask.length) await sparks(ask, "range=1d&interval=5m", found);
+  // Futures and indexes have an empty day before they open, so take their last day instead.
+  const quiet = ask.filter((s) => !found[s]);
+  if (quiet.length) await sparks(quiet, "range=5d&interval=15m", found).catch(() => {});
+  return found;
+}
+
+const MARKET: [string, string, "price" | "percent"][] = [
+  ["SPY", "S&P 500", "price"], ["QQQ", "Nasdaq 100", "price"], ["DIA", "Dow 30", "price"], ["IWM", "Russell 2000", "price"], ["^VIX", "Volatility (VIX)", "price"],
+  ["^TNX", "10-year Treasury yield", "percent"], ["GC=F", "Gold", "price"], ["CL=F", "Oil (US crude)", "price"], ["BTC-USD", "Bitcoin", "price"],
+];
+export type MarketRow = MiniQuote & { symbol: string; name: string; kind: "price" | "percent" };
+export async function market(): Promise<MarketRow[]> {
+  const found = await quotes(MARKET.map((m) => m[0]));
+  return MARKET.flatMap(([symbol, name, kind]) => (found[symbol] ? [{ symbol, name, kind, ...found[symbol] }] : []));
+}
