@@ -168,3 +168,13 @@ test("dividend years cope with a slipped date and gaps in old lists, but not wit
   assert.equal(regularDividends(old)[4].amount, 2); assert.equal(regularDividends(old.map((d) => ({ ...d, date: d.date.replace("198", "201") })))[4].amount, 1);
   assert.deepEqual(at([...pay(2008, 1, 1, 1, 1), ...pay(2009, 1, 1, 1), ...pay(2010, 1, 1, 1, 1)], 2008, "2011-05-01"), [4, 3, 4]);
 });
+
+test("a loss per share stands although the company as a whole made a profit", () => {
+  const v = run({ netIncome: [8, 9], epsDiluted: [-0.3, -0.28], revenue: [100, 110], totalAssets: [500, 500] }, { shares: 187, daily: dailyAt(38) }).values;
+  assert.equal(v.pe, null); close(v.earningsYield, -0.28 / 38);
+});
+test("where only half-years are filed, growth compares the last two full years", () => {
+  const annual = table(["2025-03-31", "2026-03-31"], { revenue: [100, 116], equity: [50, 60], netIncome: [5, 6] }), ttm = table(["2026-09-30"], { revenue: [130], equity: [70], netIncome: [7] });
+  const v = computeMetrics({ ...blank, today: "2026-12-26", annual, ttm }).values;
+  close(v.revenueGrowth, 0.16); close(v.roe, 0.1); // no balance from exactly a year ago, so the latest one alone
+});

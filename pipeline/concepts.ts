@@ -60,7 +60,8 @@ export const FLOWS: Record<string, Item> = {
   operatingCashFlow: { exact: [OWN_CASH_TAG], tags: ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"] },
   depreciation: {
     exact: [OWN_DEPRECIATION_TAG],
-    tags: ["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet", "DepreciationAndAmortization", "DepreciationAmortizationAndOther", "OtherDepreciationAndAmortization", "UtilitiesOperatingExpenseDepreciationAndAmortization", "CostOfGoodsAndServicesSoldDepreciationAndAmortization"],
+    max: ["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet", "DepreciationAndAmortization"],
+    tags: ["DepreciationAmortizationAndOther", "OtherDepreciationAndAmortization", "UtilitiesOperatingExpenseDepreciationAndAmortization", "CostOfGoodsAndServicesSoldDepreciationAndAmortization", "ResultsOfOperationsDepreciationDepletionAmortizationAndAccretion", "DepletionOfOilAndGasProperties"],
     any: [["Depreciation", "DepreciationNonproduction"], ["AmortizationOfIntangibleAssets", "AdjustmentForAmortization"]],
   },
   stockComp: { tags: ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"] },
@@ -80,7 +81,7 @@ export const FLOWS: Record<string, Item> = {
   },
   acquisitions: { tags: ["PaymentsToAcquireBusinessesNetOfCashAcquired", "PaymentsToAcquireBusinessesAndInterestInAffiliates"] },
   investingCashFlow: { tags: ["NetCashProvidedByUsedInInvestingActivities", "NetCashProvidedByUsedInInvestingActivitiesContinuingOperations"] },
-  dividendsPaid: { tags: ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends", "PaymentsOfOrdinaryDividends", "PaymentsOfDividendsAndDividendEquivalentsOnCommonStockAndRestrictedStockUnits"] },
+  dividendsPaid: { tags: ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends", "PaymentsOfOrdinaryDividends", "PaymentsOfDividendsAndDividendEquivalentsOnCommonStockAndRestrictedStockUnits", "DistributionMadeToLimitedPartnerCashDistributionsPaid", "PartnersCapitalAccountDistributions", "PaymentsOfCapitalDistribution", "DividendsCommonStockCash", "DividendsCommonStock"] },
   buybacks: { tags: ["PaymentsForRepurchaseOfCommonStock", "PaymentsForRepurchaseOfEquity", "TreasuryStockValueAcquiredCostMethod"] },
   financingCashFlow: { tags: ["NetCashProvidedByUsedInFinancingActivities", "NetCashProvidedByUsedInFinancingActivitiesContinuingOperations"] },
 };
@@ -97,7 +98,7 @@ export const BALANCES: Record<string, Item> = {
   totalAssets: { tags: ["Assets"] },
   payables: { tags: ["AccountsPayableCurrent", "AccountsPayableTradeCurrent", "AccountsPayableAndAccruedLiabilitiesCurrent"] },
   deferredRevenue: { tags: ["ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent"] },
-  shortDebt: { tags: ["DebtCurrent"], any: [["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"], ["ShortTermBorrowings", "NotesAndLoansPayable", "CommercialPaper", "OtherShortTermBorrowings", "NotesPayableCurrent", "ConvertibleNotesPayableCurrent", "ConvertibleDebtCurrent", "LineOfCreditFacilityFairValueOfAmountOutstanding", "LinesOfCreditCurrent", "LoansPayableCurrent"]] },
+  shortDebt: { tags: ["DebtCurrent"], any: [["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"], ["ShortTermBorrowings", "NotesAndLoansPayable", "CommercialPaper", "OtherShortTermBorrowings", "NotesPayableCurrent", "ConvertibleNotesPayableCurrent", "ConvertibleDebtCurrent", "LineOfCreditFacilityFairValueOfAmountOutstanding", "LinesOfCreditCurrent", "LoansPayableCurrent", "SeniorNotesCurrent"]] },
   currentLiabilities: { tags: ["LiabilitiesCurrent"] },
   longDebt: { tags: ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesAndLoans"] },
   // Totals under other names. The first includes short-term debt, the second only the part of long-term debt due soon.

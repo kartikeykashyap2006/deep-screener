@@ -170,6 +170,7 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   if (sector !== "Financials" && sector !== "Real Estate") for (const t of [annual, quarterly, ttm]) { delete t.rows.netInterestIncome; delete t.rows.nonInterestIncome; }
   // The stock page and the screener must agree on debt and profit, also where they had to be worked out.
   for (const [k, value] of Object.entries(out.worked ?? {})) if (value !== null) (ttm.rows[k] ??= [null])[0] ??= value;
+  company.latest = Object.fromEntries((["revenueGrowth", "epsGrowth", "roe", "roa", "roic"] as const).map((k) => [k, out.values[k] ?? null]));
   // The page says so when the market value had to be left out.
   if (built.rebased !== undefined) (company.notes ??= []).push("The company restated last year's sales, usually after selling or splitting off a business. Older quarters and the last 12 months can still include the part that left, so sales growth compares this year so far with the same months a year earlier.");
   if (out.notes.includes(ODD_VALUE)) (company.notes ??= []).push("The share count and the price don't fit together, so market value and the ratios built on it are left out.");

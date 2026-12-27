@@ -234,8 +234,11 @@ export function computeMetrics(x: Input): Output {
   const t = (k: string): Value => x.ttm.rows[k]?.[0] ?? null;
   const q = (k: string): Value[] => x.quarterly.rows[k] ?? [], qe = x.quarterly.ends, nq = qe.length;
   const atYearEnd = !nq || qe[nq - 1] <= x.annual.ends.at(-1)!;
+  // Mizuho and Orix report half-years only, so their last 12 months can end six months after the last full year.
+  const between = !nq && days(x.annual.ends.at(-1) ?? latest, latest) > 25;
   // The 12 months before the last 12: the year before, or quarters five to eight back.
   const before = (k: string): Value => {
+    if (between) return null;
     if (atYearEnd) return years(k)[1] ?? null;
     if (nq < 8 || Math.abs(days(qe[nq - 8], qe[nq - 1]) - 638) > 25) return null;
     const four = q(k).slice(-8, -4);
@@ -243,8 +246,10 @@ export function computeMetrics(x: Input): Output {
   };
   // Balances a year before the latest ones.
   const yearAgo = (k: string): Value => {
+    if (between) return null;
     if (atYearEnd) return years(k)[1] ?? null;
-    return nq >= 5 && Math.abs(days(qe[nq - 5], qe[nq - 1]) - 365) < 25 ? q(k)[nq - 5] ?? null : null;
+    const j = qe.findIndex((e) => Math.abs(days(e, qe[nq - 1]) - 365) < 25);
+    return j >= 0 ? q(k)[j] ?? null : null;
   };
   // No debt lines and next to no interest means no debt. No debt lines but real interest means we
   // don't know. Short-term debt counts as all of it only when the interest bill is that small too.
@@ -324,7 +329,8 @@ export function computeMetrics(x: Input): Output {
   let epsNow = t("epsDiluted");
   const implied = known(profitNow) && known(x.shares) && x.shares > 0 ? profitNow / x.shares : null;
   // Beyond this the count moved too much in the year, or a loss was filed without its minus sign.
-  if (known(epsNow) && known(implied) && (mismatch(epsNow, implied) || epsNow / implied > 6 || (epsNow > 0.02 && implied < -0.02))) { notes.push("EPS does not match profit"); epsNow = implied; }
+  // Vornado earned $9 million, but its preferred holders are paid first: a filed loss per share stands.
+  if (known(epsNow) && known(implied) && !(epsNow < 0 && implied > 0) && (mismatch(epsNow, implied) || epsNow / implied > 6 || (epsNow > 0.02 && implied < -0.02))) { notes.push("EPS does not match profit"); epsNow = implied; }
   epsNow ??= implied;
   const epsUsd = perListed(epsNow);
   v.pe = (known(profitNow) && profitNow < 0) || notes.includes(ODD_VALUE) ? null : divide(price, epsUsd);
@@ -342,8 +348,8 @@ export function computeMetrics(x: Input): Output {
 
   // ---- Growth
   const quarterGrowth = (k: string) => growth(nq ? q(k)[nq - 1] ?? null : null, nq >= 5 && Math.abs(days(qe[nq - 5], qe[nq - 1]) - 365) < 25 ? q(k)[nq - 5] ?? null : null);
-  v.revenueGrowth = x.rebased ?? growth(t("revenue"), before("revenue")); v.revenueGrowthQ = quarterGrowth("revenue");
-  v.epsGrowth = notes.includes("EPS does not match profit") ? null : growth(t("epsDiluted"), before("epsDiluted")); v.epsGrowthQ = quarterGrowth("epsDiluted");
+  v.revenueGrowth = x.rebased ?? (between ? growth(years("revenue")[0], years("revenue")[1]) : growth(t("revenue"), before("revenue"))); v.revenueGrowthQ = quarterGrowth("revenue");
+  v.epsGrowth = notes.includes("EPS does not match profit") ? null : between ? growth(years("epsDiluted")[0], years("epsDiluted")[1]) : growth(t("epsDiluted"), before("epsDiluted")); v.epsGrowthQ = quarterGrowth("epsDiluted");
   for (const n of [3, 5, 10, 15]) v[`revenueCagr${n}`] = cagr(revenue, n);
   for (const n of [3, 5, 10]) v[`epsCagr${n}`] = cagr(eps, n);
   for (const n of [5, 10]) v[`fcfCagr${n}`] = cagr(fcf, n);

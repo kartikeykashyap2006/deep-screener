@@ -156,13 +156,20 @@ export function withRatios(t: Table, step: 1 | 4, priceAt: PriceAt): Table {
   };
 }
 
-/** Growth of the last 12 months over the 12 months before that. */
+/** Growth of the last 12 months over the 12 months before that, or of the last full year where only years are filed. */
 export function ttmGrowth(c: Company, key: string): Value {
-  const q = c.quarterly.rows[key]?.slice(-8) ?? [];
-  if (q.length < 8 || q.some((v) => v == null)) return null;
+  const known = key === "revenue" ? c.latest?.revenueGrowth : key === "epsDiluted" ? c.latest?.epsGrowth : undefined;
+  if (known !== undefined) return known;
+  const q = c.quarterly.rows[key]?.slice(-8) ?? [], ends = c.quarterly.ends.slice(-8), apart = (list: string[]) => (Date.parse(list.at(-1)!) - Date.parse(list[0])) / 864e5;
+  if (!c.quarterly.ends.length) {
+    const [was, now] = (c.annual.rows[key] ?? []).slice(-2);
+    return c.annual.ends.length > 1 && was != null && now != null && was > 0 && Math.abs(apart(c.annual.ends.slice(-2)) - 365) < 25 ? now / was - 1 : null;
+  }
+  if (q.length < 8 || q.some((v) => v == null) || Math.abs(apart(ends) - 638) > 25) return null;
   const sum = (part: Value[]) => part.reduce<number>((a, b) => a + b!, 0);
   const was = sum(q.slice(0, 4));
-  return was > 0 ? sum(q.slice(4)) / was - 1 : null;
+  // Up from next to nothing isn't a growth rate.
+  return was > 0.001 * Math.abs(sum(q.slice(4))) ? sum(q.slice(4)) / was - 1 : null;
 }
 
 /** How much a stock moves with the market: five years of monthly returns against SPY. */

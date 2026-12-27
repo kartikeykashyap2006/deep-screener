@@ -10,6 +10,8 @@ export type Company = {
   usdRate?: number; adrRatio?: number | null;
   /** Remarks for the reader about where the figures come from or what is left out. */
   notes?: string[];
+  /** The screener's own figures for the last 12 months, so that no page disagrees with it. */
+  latest?: Partial<Record<"revenueGrowth" | "epsGrowth" | "roe" | "roa" | "roic", Value>>;
 };
 export type IndexEntry = { symbol: string; name: string; aliases: string[]; industry: string; years: number; sector?: string; country?: string; kind?: "stock" | "etf" };
 export type Quote = { source: "Finnhub" | "Yahoo"; price: number; previousClose: number; time: number; checkedAt: number; backup?: string };

@@ -160,3 +160,23 @@ test("profit before interest and tax is worked out when no operating income is f
   assert.equal(annual.rows.operatingIncome[1], null); // never shown as a filed figure
   assert.equal("netInterest" in ttm.rows, false);
 });
+
+test("a year and its quarters are taken from the same label", () => {
+  // Spending: the usual label covers land for the whole year only, another one every period.
+  const own = { ...facts, PaymentsToAcquirePropertyPlantAndEquipment: usd([fact("2025-01-01", "2025-12-31", 5000, "10-K", "2026-02-01")]), PaymentsForCapitalImprovements: usd(flows(1)) };
+  const { annual, quarterly, ttm } = buildStatements(own, [])!;
+  assert.deepEqual(quarterly.rows.capex.slice(0, 4), [20, 30, 40, 50]);
+  assert.equal(annual.rows.capex[1], 140); assert.equal(ttm.rows.capex[0], 180);
+});
+test("what was bought is written off on a line of its own", () => {
+  const { annual } = buildStatements({ ...facts, DepreciationDepletionAndAmortization: usd(flows(1)), Depreciation: usd(flows(1)), AmortizationOfIntangibleAssets: usd(flows(3)) }, [])!;
+  assert.equal(annual.rows.depreciation[1], 560);
+  const whole = buildStatements({ ...facts, DepreciationDepletionAndAmortization: usd(flows(4)), Depreciation: usd(flows(1)), AmortizationOfIntangibleAssets: usd(flows(3)) }, [])!;
+  assert.equal(whole.annual.rows.depreciation[1], 560);
+});
+test("a loss filed without its minus sign, and an interest bill filed with one", () => {
+  const loss = (val: number) => [fact("2025-01-01", "2025-03-31", 20, "10-Q", "2025-05-01"), fact("2025-01-01", "2025-06-30", 50, "10-Q", "2025-08-01"), fact("2025-07-01", "2025-09-30", val, "10-Q", "2025-11-01"), fact("2025-01-01", "2025-09-30", 40, "10-Q", "2025-11-01"), fact("2025-01-01", "2025-12-31", 60, "10-K", "2026-02-01")];
+  const { quarterly, annual } = buildStatements({ ...facts, NetIncomeLoss: usd(loss(10)), InterestExpense: usd(flows(-1)) }, [])!;
+  assert.deepEqual(quarterly.rows.netIncome.slice(0, 4), [20, 30, -10, 20]);
+  assert.equal(annual.rows.interestExpense[1], 140);
+});

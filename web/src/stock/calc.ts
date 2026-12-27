@@ -196,10 +196,13 @@ export function today(c: Company, price?: number, paid: Value = null): Now {
   const ev = cap === null || debt === null || cash === null ? null : cap + debt - cash;
   const each = t("sharesDiluted") ?? t("sharesBasic") ?? (t("epsDiluted") ? t("netIncome") !== null ? t("netIncome")! / t("epsDiluted")! : null : null);
   const odd = c.shares !== null && each !== null && (c.shares / each > 30 || each / c.shares > 30);
-  const eps = odd ? null : t("epsDiluted"), equity = t("equity"), end = Date.parse(c.ttm.ends[0]);
+  // Earnings per share far from profit divided by shares: the count moved too much within the year. Same rule as the screener.
+  const filed = odd ? null : t("epsDiluted"), profit = t("netIncome"), own = profit === null || !c.shares ? null : profit / c.shares;
+  const apart = filed !== null && own !== null && !(filed < 0 && own > 0) && (own > 0 && filed / own > 6 || filed > 0.02 && own < -0.02);
+  const eps = apart ? own : filed, equity = t("equity"), end = Date.parse(c.ttm.ends[0]);
   const old = [c.quarterly, c.annual].map((x) => cellOf(x, "equity", x.ends.findIndex((e) => Math.abs(end - Date.parse(e) - 365 * DAY) < 20 * DAY))).find((v) => v !== null) ?? null;
   return {
-    cap, ev, eps, pe: eps === null ? ratio(cap, t("netIncome")) : ratio(price ?? null, eps), ps: ratio(cap, t("revenue")), pb: ratio(cap, equity), pfcf: ratio(cap, t("freeCashFlow")),
+    cap, ev, eps, pe: profit !== null && profit < 0 ? null : eps === null ? ratio(cap, profit) : ratio(price ?? null, eps), ps: ratio(cap, t("revenue")), pb: ratio(cap, equity), pfcf: ratio(cap, t("freeCashFlow")),
     evEbitda: ev === null || ev <= 0 ? null : ratio(ev, t("ebitda")), fcfYield: ratio(t("freeCashFlow"), cap),
     operatingMargin: ratio(t("operatingIncome"), t("revenue")), netMargin: ratio(t("netIncome"), t("revenue")),
     roe: equity === null || equity <= 0 || (old !== null && old <= 0) ? null : ratio(t("netIncome"), old === null ? equity : (equity + old) / 2),

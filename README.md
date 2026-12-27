@@ -47,6 +47,8 @@ The hard part is the pipeline. Companies label the same figure differently and c
 - puts per-share figures on today's share basis after stock splits
 - reads recent reports directly when the SEC's combined file is missing them
 - links companies that changed legal entity to their earlier history
+- takes a year, its quarters and the last 12 months from the same filed line, so that they add up
+- shows the same figure on a company page as in the screener table, checked for all companies
 - handles foreign companies: other accounting rules, other currencies, and US shares that stand for several ordinary ones
 
 ## Run it

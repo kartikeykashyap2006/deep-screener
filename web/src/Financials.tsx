@@ -3,7 +3,7 @@ import type { Company, Table, Value } from "../../shared/types.ts";
 import { Bars } from "./Bars.tsx";
 import { date, fixed, growth, NONE, percent, short } from "./format.ts";
 import { LINES, ttmGrowth, withRatios, type Kind, type Line, type PriceAt, type Statement } from "./lines.ts";
-import { cellOf, yearsBefore } from "./stock/calc.ts";
+import { cellOf, today as figuresNow, yearsBefore } from "./stock/calc.ts";
 import { ForeignNote, useBasics, useParam } from "./stock/shared.tsx";
 import { downloadCsv, Failed, Segments } from "./ui.tsx";
 
@@ -24,6 +24,9 @@ function latest(c: Company, statement: Statement, price?: number): Table | null 
   const t = withRatios(statement === "ratios" ? shares : c.ttm, 1, () => price ?? null);
   t.rows.revenueGrowth = [ttmGrowth(c, "revenue")];
   t.rows.epsGrowth = [ttmGrowth(c, "epsDiluted")];
+  // Returns need the balance of a year ago as well, which this single column doesn't have.
+  for (const k of ["roe", "roa", "roic"] as const) if (c.latest?.[k] !== undefined) t.rows[k] = [c.latest[k]!];
+  t.rows.pe = [figuresNow(c, price).pe];
   return { ...t, labels: [statement === "balance" ? "Latest" : "TTM"] };
 }
 const BALANCE = new Set(LINES.balance.map((l) => l.key)), AVERAGE = new Set(["sharesBasic", "sharesDiluted"]);

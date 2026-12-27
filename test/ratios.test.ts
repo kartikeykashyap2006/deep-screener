@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { beta, withRatios } from "../web/src/lines.ts";
+import { beta, ttmGrowth, withRatios } from "../web/src/lines.ts";
 
 const ends = ["2024-12-31", "2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"];
 test("quarterly P/E uses four quarters of earnings and is blank without them", () => {
@@ -27,4 +27,13 @@ test("payout, quick ratio, return on invested capital and EV/EBITDA", () => {
   // Without a debt figure, anything that needs one stays blank.
   const blank = withRatios({ labels: ["a"], ends: ["2025-12-31"], rows: { ...rows, totalDebt: [null] } }, 1, () => 110).rows;
   assert.equal(blank.roic[0], null); assert.equal(blank.evEbitda[0], null);
+});
+
+test("12-month growth uses eight quarters in a row, and never starts from next to nothing", () => {
+  const ends = ["2024-03-31", "2024-06-30", "2024-09-30", "2024-12-31", "2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"], none = { labels: [], ends: [], rows: {} };
+  const c = (list: string[], revenue: number[], more = {}) => ({ annual: none, ttm: none, quarterly: { labels: list, ends: list, rows: { revenue } }, ...more }) as never;
+  assert.equal(ttmGrowth(c(ends, [1, 1, 1, 1, 2, 2, 2, 2]), "revenue"), 1);
+  assert.equal(ttmGrowth(c(["2023-12-31", ...ends.slice(1)], [1, 1, 1, 1, 2, 2, 2, 2]), "revenue"), null);
+  assert.equal(ttmGrowth(c(ends, [0.0001, 0, 0, 0, 2, 2, 2, 2]), "revenue"), null);
+  assert.equal(ttmGrowth(c(ends, [1, 1, 1, 1, 2, 2, 2, 2], { latest: { revenueGrowth: 0.4 } }), "revenue"), 0.4);
 });

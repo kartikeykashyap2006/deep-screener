@@ -39,7 +39,8 @@ function readTag(facts: Facts, tag: string, item: Item, splits: Split[]): Span[]
     if (f.start && /^10-Q/.test(f.form) && day(f.end) - day(f.start) > 340 && best.has(key)) continue;
     if (f.start && best.has(key) && (sameAmount.get(`${f.accn}|${f.val}|${Math.round((day(f.end) - day(f.start)) / 30)}`)?.size ?? 0) > 1) continue;
     const factor = unit === "usd" ? 1 : splits.reduce((n, s) => (s.date > f.filed ? n * s.ratio : n), 1);
-    const val = unit === "perShare" ? f.val / factor : f.val * factor;
+    // Disney files its interest bill as a negative expense, Crown Castle its dividends as negative payments.
+    const val = unit === "perShare" ? f.val / factor : /^(InterestExpense|PaymentsOf|Distribution)/.test(tag) ? Math.abs(f.val) : f.val * factor;
     const span = { start: f.start ? day(f.start) : NaN, end: day(f.end), val, filed: f.filed }, list = all.get(key), seen = best.get(key);
     // After a reverse merger the quarterly report shows the other company's year-end. Keep our own.
     if (!f.start && unit === "usd" && seen && yearly.has(key) && /^10-Q/.test(f.form) && !(val / seen.val > 0.6 && val / seen.val < 1.67)) continue;
@@ -171,6 +172,8 @@ function flowSeries(spans: Span[], years: Year[], average: boolean, asRestated?:
       const j = ends.findLastIndex((x, k) => k < i && x !== null), before = j < 0 ? y.start - 1 : ends[j]!;
       if (j !== i - 1 && (e - before < 75 || e - before > 105)) return null;
       const direct = at(before + 1, e);
+      // U-Haul filed a loss without its minus sign. The year-to-date figures show which way it went.
+      if (direct && !average && j >= 0 && toDate[i] !== null && toDate[j] !== null && alike(direct, toDate[j]! - toDate[i]!)) return -direct;
       if (direct !== null) return direct;
       if (average) return null;
       return j >= 0 && toDate[i] !== null && toDate[j] !== null ? toDate[i]! - (i === 3 ? then : toDate)[j]! : null;
@@ -194,6 +197,7 @@ const zip = (list: Series[], pick: (values: Value[]) => Value): Series => ({
   toDate: list[0].toDate.map((q, i) => q.map((_, j) => pick(list.map((s) => s.toDate[i][j])))),
   known: list[0].known.map((q, i) => q.map((_, j) => pick(list.map((s) => s.known[i][j])))),
 });
+const alike = (a: Value, b: Value, slack = 0.005) => a !== null && b !== null && Math.abs(a - b) <= slack * Math.max(Math.abs(a), Math.abs(b));
 const first = (v: Value[]) => v.find((x) => x !== null) ?? null;
 // The same amount under two labels, one of them a thousand times too big, is a unit slip.
 const largest = (v: Value[]) => {
@@ -218,7 +222,15 @@ function resolve(item: Item, read: (tag: string) => Series): Series {
   }
   if (item.tags) options.push(...item.tags.map(read));
   if (item.sum) options.push(zip(item.sum.map((g) => zip(g.map(read), first)), total));
-  if (item.any) options.push(zip(item.any.map((g) => zip(g.map(read), first)), partial));
+  if (item.any) {
+    const groups = item.any.map((g) => zip(g.map(read), first)), sum = zip(groups, partial), kinds = groups.map((g) => g.year.filter((v) => v !== null).length);
+    // Microsoft gives depreciation once a year and amortisation every quarter. A quarter with only one of them is left blank.
+    sum.quarter = sum.quarter.map((q, i) => q.map((v, j) => {
+      const full = groups.map((g) => g.year[i] ?? (i === sum.year.length - 1 ? g.year[i - 1] : null) ?? null);
+      return groups.some((g, k) => kinds[k] && full[k] !== null && Math.abs(full[k]!) > 0.05 * Math.abs(partial(full)!) && g.quarter[i][j] === null) ? null : v;
+    }));
+    options.push(sum);
+  }
   if (item.parts) {
     const whole = zip((item.exact ?? []).map(read), first), sum = zip(item.parts.map((g) => zip(g.map(read), first)), partial);
     return zip([whole, zip([zip(options, first), sum], largest)], first);
@@ -231,16 +243,54 @@ function resolve(item: Item, read: (tag: string) => Series): Series {
   return zip(better ? [part, main] : [main, part], first);
 }
 
+/** Every label of a line on its own, so that a year and its quarters can be taken from the same one. */
+function singles(item: Item, read: (tag: string) => Series): Series[] {
+  const list = [...new Set([...(item.exact ?? []), ...(item.max ?? []), ...(item.tags ?? []), ...(item.partial ?? [])])].map(read);
+  if (item.sum) list.push(zip(item.sum.map((g) => zip(g.map(read), first)), total));
+  if (item.any) list.push(zip(item.any.map((g) => zip(g.map(read), first)), partial));
+  return list.filter((s) => s.year.some((v) => v !== null));
+}
+
+const NEVER_NEGATIVE = new Set(["revenue", "capex", "depreciation", "costOfRevenue", "rnd", "sga", "dividendsPaid", "stockComp"]);
+/** Four quarters add up to their year. Where they don't, the year and the quarters came from different labels. */
+function steady(name: string, main: Series, list: Series[]): Series {
+  const out = zip([main], first), plus = NEVER_NEGATIVE.has(name);
+  // Restated sales are right to differ from the quarters before them. Camden's yearly spending of 2 million isn't.
+  const spend = name === "capex";
+  out.year.forEach((y, i) => {
+    const q = out.quarter[i];
+    if (y === null || !y) return;
+    // A quarter filed in thousands or millions too many.
+    if (plus && y > 0) for (const row of [q, out.toDate[i], out.known[i]]) row.forEach((v, k) => {
+      const by = v !== null && v > 200 * y ? [1e3, 1e6].find((f) => v / f > 0.02 * y && v / f < 1.5 * y) : undefined;
+      if (by) row[k] = v! / by;
+    });
+    if (q.some((v) => v === null)) return;
+    const sum = (l: Value[]) => l.reduce((a, b) => a! + b!, 0)!, size = Math.max(Math.abs(y), ...q.map((v) => Math.abs(v!)));
+    if (Math.abs(sum(q) - y) <= 0.02 * size) return;
+    const whole = list.filter((s) => s.year[i] !== null && s.quarter[i].every((v) => v !== null) && Math.abs(sum(s.quarter[i]) - s.year[i]!) <= 0.005 * Math.max(Math.abs(s.year[i]!), ...s.quarter[i].map((v) => Math.abs(v!))));
+    const pick = whole.find((s) => alike(s.year[i], y)) ?? (spend ? whole.find((s) => s.quarter[i].filter((v, k) => alike(v, q[k])).length >= 3 && !alike(s.year[i], y, 0.25)) : undefined);
+    if (pick) { out.year[i] = pick.year[i]; out.quarter[i] = [...pick.quarter[i]]; out.toDate[i] = [...pick.toDate[i]]; out.known[i] = [...pick.known[i]]; return; }
+    // Cisco's quarters hold amortisation only, far below its year. Better blank than a fraction.
+    if (name === "depreciation" && sum(q) < 0.75 * y) { q.fill(null); return; }
+    // Alliant Energy's last quarter carries a small part of the year's spending. It is what the first nine months leave over.
+    const nine = out.toDate[i][2];
+    if (nine !== null && alike(nine, sum(q.slice(0, 3))) && alike(nine, out.known[i][2]) && (!plus || y >= nine && y - nine < 3 * Math.max(...q.slice(0, 3).map((v) => v!)))) q[3] = y - nine;
+  });
+  return out;
+}
+
 /** Long-term debt from its kinds, and the largest of them. Notes and loans can be the same money under two names. */
-function byKind(r: (k: string) => Value): { sum: number; top: number } | null {
+function byKind(r: (k: string) => Value): { sum: number; top: number; parts: number[] } | null {
   const kinds = ["bonds", "secured", r("longLoans") ? "longLoans" : "loans", "convertibles", "otherDebt", "longLine"], parts: number[] = [], short = r("shortDebt");
-  const add = (v: Value) => { if (v !== null && v > 0 && !parts.some((p) => near(v / p, 1, 0.03))) parts.push(v); }, sum = () => parts.reduce((a, b) => a + b, 0);
-  kinds.forEach((k) => add(r(k)));
+  // Convertible notes are never a bank loan, even when the amounts happen to be close (Tempus).
+  const add = (v: Value, k = "") => { if (v !== null && v > 0 && !parts.some((p) => (k === "convertibles" ? p === v : near(v / p, 1, 0.03)))) parts.push(v); }, sum = () => parts.reduce((a, b) => a + b, 0);
+  kinds.forEach((k) => add(r(k), k));
   // Some file the size of a credit line, not what they have drawn. Next to larger debts a small one is believable.
   const line = r("creditLine");
   if (line !== null && line !== short && (!parts.length || line < 0.4 * sum())) add(line);
   // Only zeros, or a sliver next to large short-term debt (Deere), says nothing about the rest.
-  return parts.length && !(parts.length === 1 && short !== null && short > 2 * parts[0] && r("dueSoon") === null) ? { sum: sum(), top: Math.max(...parts) } : null;
+  return parts.length && !(parts.length === 1 && short !== null && short > 2 * parts[0] && r("dueSoon") === null) ? { sum: sum(), top: Math.max(...parts), parts } : null;
 }
 
 /** Merger papers (8-K) can hold another company's yearly figures under this one's number. Leaves those reports out. */
@@ -262,7 +312,12 @@ function restatedYears(sales: Series, swings = false): Set<number> {
   const out = new Set<number>();
   sales.year.forEach((full, i) => {
     const n = sales.toDate[i].slice(0, 3).findLastIndex((v) => v !== null), then = sales.known[i][n], now = sales.toDate[i][n];
-    if (full === null || n < 0 || !then || !now || near(then / now, 1, 0.005)) return;
+    if (full === null || n < 0 || !then || !now) return;
+    if (near(then / now, 1, 0.005)) {
+      // Comtech restated the year after its nine months: they come to more than the whole of it.
+      if (!swings && full > 0 && full < now && sales.toDate[i].some((v, k) => v !== null && sales.known[i][k] !== null && !alike(v, sales.known[i][k]))) out.add(i);
+      return;
+    }
     const odd = (ytd: number) => { const rest = (full - ytd) / (3 - n) / (ytd / (n + 1)); return rest > 0 ? Math.abs(Math.log(rest)) : Infinity; };
     // Cash flow swings by season and can be negative, so there only a wide gap counts.
     const far = (ytd: number) => Math.abs((full - ytd) / (3 - n) - ytd / (n + 1));
@@ -336,6 +391,8 @@ function derive(rows: Record<string, Value[]>, isBank: boolean, lender: boolean)
     if (r("pretaxIncome") === null && r("allProfit") !== null && r("incomeTax") !== null) rows.pretaxIncome[i] = r("allProfit")! + r("incomeTax")!;
     const net = r("netInterest"), earned = r("interestIncome");
     if (!lender && r("interestExpense") === null && net !== null && earned !== null && earned >= net) rows.interestExpense[i] = earned - net;
+    // TransDigm and Freeport only give interest paid less interest earned.
+    else if (!lender && r("interestExpense") === null && net !== null && net < 0) rows.interestExpense[i] = -net;
     // Nike, Eli Lilly and TJX state no operating income: profit before tax, with interest and other side income taken back out.
     const paid = r("interestExpense"), before = r("pretaxIncome");
     rows.ebit[i] = r("operatingIncome") ?? (lender || before === null ? null : paid !== null ? before + paid : net !== null ? before - net : minus(before, r("otherIncome")));
@@ -352,6 +409,14 @@ function derive(rows: Record<string, Value[]>, isBank: boolean, lender: boolean)
       else rows.longDebt[i] = [(stated ?? 0) > 1.3 * (kinds?.sum ?? 0) ? stated : null, kinds?.sum, stated, kinds?.top].find((v) => v != null && fits(v)) ?? null;
     // Public Storage files 0 for one kind of note, next to its real total.
     } else if (most !== null && most > 2 * (r("longDebt")! + short) && (owed === null || most <= owed)) rows.longDebt[i] = most - (r("dueSoon") ?? 0);
+    else {
+      // Equinix files its loans as long-term notes and its bonds, 25 times as much, on a line of their own.
+      const kinds = byKind(r), stated = r("longDebt")!;
+      if (kinds && kinds.top > 1.1 * (stated + short) && (most === null || kinds.top > 1.1 * most)) {
+        const more = kinds.sum + (kinds.parts.some((p) => near(stated / p, 1, 0.03)) ? 0 : stated);
+        if (owed === null || more + short <= owed) rows.longDebt[i] = more;
+      }
+    }
     // Short-term debt alone would badly understate the total, so leave it blank.
     rows.totalDebt[i] = r("longDebt") === null ? null : r("longDebt")! + (r("shortDebt") ?? 0);
     // Debt is part of what a company owes, so a larger figure (often a face value or a credit limit) is wrong.
@@ -387,12 +452,23 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
   const facts = ownReports(filed);
   const years = findYears(facts);
   if (!years.length) return null;
-  const all: Record<string, Series> = {};
+  const all: Record<string, Series> = {}, labels: Record<string, Series[]> = {};
   const asRestated = restatedYears(resolve(FLOWS.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false)));
   for (const [name, item] of Object.entries(FLOWS)) {
     // Coinbase moved customer money out of its cash flow: the same choice of basis, but only for that line.
     const own = name === "operatingCashFlow" ? new Set([...asRestated, ...restatedYears(resolve(item, (tag) => flowSeries(readTag(facts, tag, item, splits), years, false)), true)]) : asRestated;
-    all[name] = resolve(item, (tag) => flowSeries(readTag(facts, tag, item, splits), years, !!item.average, own));
+    const cache = new Map<string, Series>(), read = (tag: string) => cache.get(tag) ?? cache.set(tag, flowSeries(readTag(facts, tag, item, splits), years, !!item.average, own)).get(tag)!;
+    all[name] = resolve(item, read);
+    if (item.average || item.unit === "perShare" || item.unit === "shares") continue;
+    labels[name] = singles(item, read);
+    // TransDigm's billions went out as special dividends, next to a small regular line.
+    if (name === "dividendsPaid") all[name] = zip([all[name], read("PaymentsOfDividends")], ([a, b]) => (a !== null && b !== null && a > 0 && b > 3 * a ? b : a));
+    // AMD and General Electric write off what they bought on a line of its own: the two lines together beat a smaller total.
+    if (name === "depreciation") {
+      const [d, a] = item.any!.map((g, k) => zip(g.map(read), k ? largest : first)), own = item.exact!.map(read)[0];
+      all[name] = zip([all[name], d, a, own], ([v, dep, off, stated]) => (stated !== null || v === null || off === null || off <= 0 ? v : off > v || alike(v, dep, 0.02) ? Math.max(v, dep ?? 0) + off : Math.max(v, (dep ?? 0) + off)));
+    }
+    all[name] = steady(name, all[name], labels[name]);
   }
   if (hedges) all.revenue = officialTotal(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   // Annaly and other mortgage funds state no total: the interest they receive is their income. Only when nothing else is known.
@@ -412,6 +488,8 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
       // The sum only works for averages when the count was steady through the year.
       if ((item.average && (q[3] < full / 2 || q[3] > full * 2)) || (name === "revenue" && q[3] < 0 && full > 0)) q[3] = null;
     });
+    // Nine months on the old basis against a restated year (Tiptree) leave a last quarter below zero.
+    if (name === "revenue") s.quarter.forEach((q, i) => { if (q[3] !== null && q[3] < 0 && (s.year[i] ?? 0) > 0 && q.slice(0, 3).every((v) => v !== null && v > 0)) q[3] = null; });
   }
   // Yearly EPS minus three quarters goes wrong when the share count moved a lot (a new listing, a merger).
   // Where it can't be squared with the quarter's profit, divide that by the shares instead.
@@ -461,10 +539,17 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
     else if (name in BALANCES || FLOWS[name]?.average) ttm.rows[name] = [q.at(-1) ?? null];
     else {
       const { i, q: n } = cells.at(-1)!, s = all[name];
-      const viaYear = i > 0 && years[i].open ? total([s.year[i - 1], s.toDate[i][n], s.known[i - 1][n] === null ? null : -s.known[i - 1][n]!]) : null;
+      const roll = (s: Series) => total([s.year[i - 1], s.toDate[i][n], s.known[i - 1][n] === null ? null : -s.known[i - 1][n]!]);
+      // All three figures from one label where possible. A short year (AnaptysBio) is no full year to start from.
+      const usable = i > 0 && years[i].open && !years[i - 1].stub;
+      const viaYear = usable ? first((labels[name] ?? []).filter((o) => alike(o.year[i - 1], s.year[i - 1])).map(roll)) ?? roll(s) : null;
       const viaQuarters = joined ? total(q) : null;
       // Sales below zero means the label changed between the reports being combined.
       const sane = (v: Value) => (name === "revenue" && v !== null && v < 0 ? null : v);
+      // Depreciation hardly moves within a year. Far below last year's figure, the parts came from different labels.
+      if (name === "depreciation" && usable && s.year[i - 1] !== null && (viaYear ?? viaQuarters ?? 0) < 0.6 * s.year[i - 1]!) {
+        ttm.rows[name] = [viaQuarters !== null && viaQuarters >= 0.6 * s.year[i - 1]! ? viaQuarters : s.year[i - 1]]; continue;
+      }
       // Visteon corrected its earlier quarters in the yearly report. When last year's quarters, as shown, add up to
       // that year, the latest four do too. Not after a spin-off, where the quarters before it still count the whole.
       const parts = i > 0 ? total(s.quarter[i - 1]) : null, full = i > 0 ? s.year[i - 1] : null;
