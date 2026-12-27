@@ -9,7 +9,7 @@ type Line = { to: string; from: Source[]; outflow?: boolean; unit?: "perShare" |
 
 const DA = [["AdjustmentsForDepreciationExpense", "DepreciationExpense", "DepreciationPropertyPlantAndEquipment"], ["AdjustmentsForAmortisationExpense", "AmortisationExpense", "AmortisationIntangibleAssetsOtherThanGoodwill"]];
 const LINES: Line[] = [
-  { to: "Revenues", from: ["Revenue", "RevenueFromContractsWithCustomers", "RevenueAndOperatingIncome", { all: [["RevenueFromSaleOfGoods"], ["RevenueFromRenderingOfServices"]] }, "RevenueFromSaleOfGoods", "RevenueFromRenderingOfServices"] },
+  { to: "Revenues", from: ["Revenue", "RevenueFromContractsWithCustomers", "RevenueAndOperatingIncome", { all: [["RevenueFromSaleOfGoods"], ["RevenueFromRenderingOfServices"]] }, "RevenueFromSaleOfGoods", "RevenueFromRenderingOfServices", "RevenueFromRenderingOfTelecommunicationServices", "RevenueFromSaleOfGold"] },
   { to: "InterestIncomeExpenseNet", from: ["InterestRevenueExpense"] },
   { to: "CostOfRevenue", from: ["CostOfSales"] },
   { to: "GrossProfit", from: ["GrossProfit"] },
@@ -38,7 +38,7 @@ const LINES: Line[] = [
   { to: "PaymentsForRepurchaseOfCommonStock", from: ["PaymentsToAcquireOrRedeemEntitysShares", "PurchaseOfTreasuryShares"], outflow: true },
   { to: "NetCashProvidedByUsedInFinancingActivities", from: ["CashFlowsFromUsedInFinancingActivities", "CashFlowsFromUsedInFinancingActivitiesContinuingOperations"] },
 
-  { to: "CashAndCashEquivalentsAtCarryingValue", from: ["CashAndCashEquivalents"] },
+  { to: "CashAndCashEquivalentsAtCarryingValue", from: ["CashAndCashEquivalents", { all: [["Cash"], ["CashEquivalents"]] }] },
   { to: "ShortTermInvestments", from: ["CurrentInvestments", "ShorttermDepositsNotClassifiedAsCashEquivalents"] },
   { to: "AccountsReceivableNetCurrent", from: ["TradeAndOtherCurrentReceivables", "CurrentTradeReceivables"] },
   { to: "InventoryNet", from: ["Inventories"] },
@@ -46,7 +46,7 @@ const LINES: Line[] = [
   { to: "PropertyPlantAndEquipmentNet", from: ["PropertyPlantAndEquipment", "PropertyPlantAndEquipmentIncludingRightofuseAssets"] },
   { to: "Goodwill", from: ["Goodwill"] },
   { to: "IntangibleAssetsNetExcludingGoodwill", from: ["IntangibleAssetsOtherThanGoodwill"] },
-  { to: "Assets", from: ["Assets"] },
+  { to: "Assets", from: ["Assets", { all: [["NoncurrentAssets"], ["CurrentAssets"]] }] },
   { to: "AccountsPayableCurrent", from: ["TradeAndOtherCurrentPayables", "TradeAndOtherCurrentPayablesToTradeSuppliers"] },
   { to: "ContractWithCustomerLiabilityCurrent", from: ["CurrentContractLiabilities"] },
   { to: "DebtCurrent", from: ["CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings", { any: [["ShorttermBorrowings"], ["CurrentPortionOfLongtermBorrowings"]] }] },
@@ -61,7 +61,7 @@ const LINES: Line[] = [
   { to: "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", from: ["Equity"] },
 ];
 // A bank's "revenue" is its total income after paying interest on deposits, tagged in several ways.
-const BANK_REVENUE: Line = { to: "Revenues", from: ["Revenue", "RevenueAndOperatingIncome", "GrossProfit"] };
+const BANK_REVENUE: Line = { to: "Revenues", from: ["Revenue", "GrossProfit", "RevenueAndOperatingIncome"] };
 
 const ANNUAL = /^(10-K|20-F|40-F)/;
 const key = (f: Fact) => `${f.start ?? ""}|${f.end}`;

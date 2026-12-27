@@ -1,5 +1,5 @@
 // Everything about one company: statements, metrics and labels, from the raw downloads.
-import { ownLabels } from "./ownlabels.ts";
+import { OWN_TAGS, ownLabels } from "./ownlabels.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import type { Company, Table, Value } from "../shared/types.ts";
@@ -71,14 +71,18 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
     const f = `${RAW}/facts/${old}.json.gz`;
     if (existsSync(f)) mergeFacts(facts, readGz(f).facts);
   }
+  const submissionFile = `${RAW}/submissions/${c.cik}.json.gz`, submission = existsSync(submissionFile) ? readGz(submissionFile) : null;
+  const form = (c.form ?? submission?.filings?.recent?.form?.find((f: string) => ["10-K", "20-F", "40-F"].includes(f)) ?? "10-K") as NonNullable<Company["form"]>;
   const reports = `${RAW}/reports/${c.cik}.json`;
   let classes: Value = null;
   const classFacts: ClassFact[] = [];
   for (const r of existsSync(reports) ? JSON.parse(readFileSync(reports, "utf8")) : []) {
     const xml = `${RAW}/reports/${r.accn}.xml.gz`;
     if (!existsSync(xml)) continue;
-    const { facts: extra, classShares, classFacts: perClass } = parseInstance(gunzipSync(readFileSync(xml)).toString(), r, c.name, ownLabels(c.symbol));
-    mergeFacts(facts, extra);
+    const { facts: extra, classShares, classFacts: perClass } = parseInstance(gunzipSync(readFileSync(xml)).toString(), r, c.name, ownLabels(c.symbol), c.symbol);
+    // A foreign report's other figures are read in foreign.ts.
+    if (form !== "10-K") for (const [tag, list] of Object.entries(extra["us-gaap"] ?? {})) if (!OWN_TAGS.includes(tag)) delete extra["us-gaap"][tag];
+    mergeFacts(facts, form === "10-K" ? extra : { "us-gaap": extra["us-gaap"] ?? {} });
     // An old report's classes say nothing about today when a newer cover gives one count.
     const newest = (list: { end: string }[]) => list.map((f) => f.end).sort().at(-1) ?? "";
     if (days(newest(classShares), newest(facts.dei?.EntityCommonStockSharesOutstanding?.units.shares ?? [])) < 45) classes ??= sumClasses(c.symbol, classShares);
@@ -92,8 +96,6 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   }
   fixScales([facts["us-gaap"], facts["ifrs-full"]]);
   if (classFacts.length && facts["us-gaap"]) fillFromClasses(facts["us-gaap"], classFacts, c.symbol);
-  const submissionFile = `${RAW}/submissions/${c.cik}.json.gz`, submission = existsSync(submissionFile) ? readGz(submissionFile) : null;
-  const form = (c.form ?? submission?.filings?.recent?.form?.find((f: string) => ["10-K", "20-F", "40-F"].includes(f)) ?? "10-K") as NonNullable<Company["form"]>;
   const prices = readPrices(RAW, c.symbol), bank = isBank(c.sic);
   // Oil, gas, mining, pipelines and power. Mastercard once labelled its sales before rebates as well.
   const hedges = /^(10|12|13|29|46|49)/.test(c.sic) || c.symbol === "MA";
@@ -164,6 +166,10 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
     ...(built.notes?.length && { notes: built.notes }),
   };
   const out = computeMetrics({ annual, quarterly, ttm, shares: built.shares, sector, isBank: bank, usdRate: abroad ? built.usdRate : 1, adrRatio: built.adrRatio, rebased: built.rebased, ...prices, market, today });
+  // Many ordinary companies file interest earned less interest paid under the name a bank uses for its main income.
+  if (sector !== "Financials" && sector !== "Real Estate") for (const t of [annual, quarterly, ttm]) { delete t.rows.netInterestIncome; delete t.rows.nonInterestIncome; }
+  // The stock page and the screener must agree on debt and profit, also where they had to be worked out.
+  for (const [k, value] of Object.entries(out.worked ?? {})) if (value !== null) (ttm.rows[k] ??= [null])[0] ??= value;
   // The page says so when the market value had to be left out.
   if (built.rebased !== undefined) (company.notes ??= []).push("The company restated last year's sales, usually after selling or splitting off a business. Older quarters and the last 12 months can still include the part that left, so sales growth compares this year so far with the same months a year earlier.");
   if (out.notes.includes(ODD_VALUE)) (company.notes ??= []).push("The share count and the price don't fit together, so market value and the ratios built on it are left out.");

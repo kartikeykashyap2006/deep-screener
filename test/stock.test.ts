@@ -62,6 +62,10 @@ test("Piotroski gives 9 to a company that improves on everything, and leaves gap
   const { longDebt: _, ...rows } = strong.annual.rows;
   assert.equal(piotroski({ ...strong, annual: { ...strong.annual, rows } }).find((x) => x.name === "No more long-term debt")!.pass, null);
 });
+test("a net interest line makes a bank only of a lender", () => {
+  const side = (sector: string, net: number) => special({ industry: "Payments", sector, annual: table(["2025-12-31"], { netInterestIncome: [net], revenue: [100] }) });
+  assert.deepEqual([side("Financials", 24), side("Financials", 1), side("Technology", 24)], ["bank", null, null]);
+});
 test("Altman Z follows the published weights and is not given for banks", () => {
   const ttm = table(["2025-12-31"], { totalAssets: [100], currentAssets: [50], currentLiabilities: [30], retainedEarnings: [40], operatingIncome: [10], totalLiabilities: [50], revenue: [120] });
   const z = altman(company({ ttm }), 200);

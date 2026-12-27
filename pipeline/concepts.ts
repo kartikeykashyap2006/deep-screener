@@ -7,7 +7,7 @@
 //   partial: use the largest of these when it is well above what the rest gave
 //   parts: add these groups up, and use that where no exact label is there and it beats the rest
 //   any:  like sum, but missing groups count as zero
-import { OWN_CAPEX_TAG, OWN_SALES_TAG } from "./ownlabels.ts";
+import { OWN_CAPEX_TAG, OWN_CASH_TAG, OWN_DEPRECIATION_TAG, OWN_INTEREST_TAG, OWN_SALES_TAG } from "./ownlabels.ts";
 export type Unit = "usd" | "perShare" | "shares";
 export type Item = { exact?: string[]; tags?: string[]; max?: string[]; sum?: string[][]; any?: string[][]; parts?: string[][]; partial?: string[]; unit?: Unit; average?: boolean };
 
@@ -34,7 +34,11 @@ export const FLOWS: Record<string, Item> = {
   provision: { tags: ["ProvisionForLoanLeaseAndOtherLosses", "ProvisionForLoanAndLeaseLosses", "ProvisionForCreditLosses", "FinancingReceivableCreditLossExpenseReversal", "CreditLossExpenseReversal"] },
   nonInterestExpense: { tags: ["NoninterestExpense"] },
   operatingIncome: { tags: ["OperatingIncomeLoss"] },
-  interestExpense: { tags: ["InterestExpense", "InterestExpenseNonoperating", "InterestAndDebtExpense", "InterestExpenseDebt", "InterestExpenseOperating", "InterestExpenseDebtExcludingAmortization"] },
+  // Interest received less interest paid, for those who give nothing else (Nike). Used for derived lines only.
+  netInterest: { tags: ["InterestIncomeExpenseNonoperatingNet", "InterestRevenueExpenseNet", "InterestIncomeExpenseNet"] },
+  otherIncome: { tags: ["NonoperatingIncomeExpense"] },
+  allProfit: { tags: ["ProfitLoss", "NetIncomeLoss"] },
+  interestExpense: { exact: [OWN_INTEREST_TAG], tags: ["InterestExpense", "InterestExpenseNonoperating", "InterestAndDebtExpense", "InterestExpenseDebt", "InterestExpenseOperating", "InterestExpenseDebtExcludingAmortization"] },
   interestIncome: { tags: ["InvestmentIncomeInterest", "InvestmentIncomeInterestAndDividend", "InterestIncomeOther", "InvestmentIncomeNonoperating"] },
   pretaxIncome: {
     tags: [
@@ -53,8 +57,9 @@ export const FLOWS: Record<string, Item> = {
   sharesDiluted: { tags: ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageLimitedPartnershipUnitsOutstandingDiluted", "WeightedAverageLimitedPartnershipUnitsOutstanding"], unit: "shares", average: true },
   dividendPerShare: { tags: ["CommonStockDividendsPerShareDeclared", "CommonStockDividendsPerShareCashPaid"], unit: "perShare" },
 
-  operatingCashFlow: { tags: ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"] },
+  operatingCashFlow: { exact: [OWN_CASH_TAG], tags: ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"] },
   depreciation: {
+    exact: [OWN_DEPRECIATION_TAG],
     tags: ["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet", "DepreciationAndAmortization", "DepreciationAmortizationAndOther", "OtherDepreciationAndAmortization", "UtilitiesOperatingExpenseDepreciationAndAmortization", "CostOfGoodsAndServicesSoldDepreciationAndAmortization"],
     any: [["Depreciation", "DepreciationNonproduction"], ["AmortizationOfIntangibleAssets", "AdjustmentForAmortization"]],
   },
@@ -81,7 +86,7 @@ export const FLOWS: Record<string, Item> = {
 };
 
 export const BALANCES: Record<string, Item> = {
-  cash: { tags: ["CashAndCashEquivalentsAtCarryingValue", "Cash", "CashAndDueFromBanks", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"] },
+  cash: { tags: ["CashAndCashEquivalentsAtCarryingValue", "Cash", "CashAndDueFromBanks", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations"] },
   shortInvestments: { tags: ["ShortTermInvestments", "MarketableSecuritiesCurrent", "DebtSecuritiesCurrent", "AvailableForSaleSecuritiesDebtSecuritiesCurrent", "AvailableForSaleSecuritiesCurrent", "OtherShortTermInvestments"] },
   receivables: { tags: ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent", "AccountsAndOtherReceivablesNetCurrent", "AccountsNotesAndLoansReceivableNetCurrent"] },
   inventory: { tags: ["InventoryNet", "InventoryFinishedGoodsNetOfReserves", "RetailRelatedInventoryMerchandise"] },

@@ -1,5 +1,6 @@
 // Reads the figures straight out of one SEC report (its XBRL "instance" file), in the same
 // shape as the SEC's combined company file. Used when that file is missing a recent report.
+import { OWN_CAPEX_TAG } from "./ownlabels.ts";
 import { CLASS_TAGS } from "./classes.ts";
 import type { Fact, Facts } from "./statements.ts";
 
@@ -9,7 +10,7 @@ export type ClassFact = Fact & { tag: string; member: string };
 
 /** `name`: the company's name, to tell its own figures from its partnership's where one report covers both.
  *  `own`: lines it has its own names for, by the label to file their total under. */
-export function parseInstance(xml: string, report: Report, name = "", own: Record<string, string[]> = {}): { facts: Record<string, Facts>; classShares: ClassShares[]; classFacts: ClassFact[] } {
+export function parseInstance(xml: string, report: Report, name = "", own: Record<string, string[]> = {}, symbol = ""): { facts: Record<string, Facts>; classShares: ClassShares[]; classFacts: ClassFact[] } {
   const contexts = new Map<string, { start?: string; end: string; members: string[]; byEntity: boolean }>();
   for (const [, id, body] of xml.matchAll(/<(?:xbrli:)?context\s[^>]*?id="([^"]+)"[^>]*>([\s\S]*?)<\/(?:xbrli:)?context>/g)) {
     const get = (tag: string) => new RegExp(`<(?:xbrli:)?${tag}>\\s*(\\d{4}-\\d{2}-\\d{2})`).exec(body)?.[1];
@@ -24,14 +25,14 @@ export function parseInstance(xml: string, report: Report, name = "", own: Recor
     units.set(id, parts.join("/"));
   }
   // A breakdown by legal entity (a utility group and its subsidiaries in one report) is not a share class.
-  const facts: Record<string, Facts> = { "us-gaap": {}, dei: {} }, bare = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, ""), itself = `${bare(name)}member`;
+  const facts: Record<string, Facts> = { "us-gaap": {}, dei: {} }, bare = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, ""), itself = [name, symbol].filter(Boolean).map((n) => `${bare(n)}member`); // Cinemark goes by "CNK"
   const classShares: ClassShares[] = [], classFacts: ClassFact[] = [];
   for (const [, space, tag, attrs, text] of xml.matchAll(/<(us-gaap|dei):(\w+)\s([^>]*?)>\s*(-?[\d.]+(?:[eE][+-]?\d+)?)\s*<\//g)) {
     const context = contexts.get(/contextRef="([^"]+)"/.exec(attrs)?.[1] ?? "");
     const unit = units.get(/unitRef="([^"]+)"/.exec(attrs)?.[1] ?? "");
     if (!context || !unit) continue;
     const { start, end, members } = context, val = Number(text);
-    if (members.length && !(name && context.byEntity && members.length === 1 && bare(members[0].split(":").pop()!) === itself)) {
+    if (members.length && !(name && context.byEntity && members.length === 1 && itself.includes(bare(members[0].split(":").pop()!)))) {
       if (context.byEntity) continue;
       if (tag === "EntityCommonStockSharesOutstanding" && members.length === 1) classShares.push({ member: members[0], end, val });
       if (CLASS_TAGS.has(tag) && members.length === 1) classFacts.push({ tag, member: members[0], start, end, val, accn: report.accn, fy: null, fp: null, form: report.form, filed: report.filed });
@@ -49,11 +50,11 @@ export function parseInstance(xml: string, report: Report, name = "", own: Recor
       if (!part) continue;
       const context = contexts.get(/contextRef="([^"]+)"/.exec(attrs)?.[1] ?? ""), unit = units.get(/unitRef="([^"]+)"/.exec(attrs)?.[1] ?? "");
       if (!context?.start || !unit || context.members.length) continue;
-      const key = `${context.start} ${context.end}`, p = periods.get(key) ?? { start: context.start, end: context.end, unit, parts: new Map() };
+      const key = `${context.start} ${context.end} ${unit}`, p = periods.get(key) ?? { start: context.start, end: context.end, unit, parts: new Map() };
       p.parts.set(part, Number(text)); periods.set(key, p);
     }
     for (const { start, end, unit, parts } of periods.values()) if (parts.size === names.length) {
-      const val = [...parts.values()].reduce((a, b) => a + b, 0);
+      const sum = [...parts.values()].reduce((a, b) => a + b, 0), val = label === OWN_CAPEX_TAG ? Math.abs(sum) : sum; // some write money spent with a minus sign
       ((facts["us-gaap"][label] ??= { units: {} }).units[unit] ??= []).push({ start, end, val, accn: report.accn, fy: null, fp: null, form: report.form, filed: report.filed });
     }
   }

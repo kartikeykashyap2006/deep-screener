@@ -60,7 +60,7 @@ export function altman(c: Company, cap: Value): Altman {
   const parts = [
     { name: "Working capital / assets", times: 1.2, value: ratio(a === null || l === null ? null : a - l, assets) },
     { name: "Retained earnings / assets", times: 1.4, value: ratio(t("retainedEarnings"), assets) },
-    { name: "Operating income / assets", times: 3.3, value: ratio(t("operatingIncome"), assets) },
+    { name: "Operating income / assets", times: 3.3, value: ratio(t("ebit") ?? t("operatingIncome"), assets) },
     { name: "Market cap / total liabilities", times: 0.6, value: ratio(cap, t("totalLiabilities")) },
     { name: "Revenue / assets", times: 1, value: ratio(t("revenue"), assets) },
   ];

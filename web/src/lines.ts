@@ -118,7 +118,7 @@ export function withRatios(t: Table, step: 1 | 4, priceAt: PriceAt): Table {
   const ev = (i: number) => { const c = cap(i), d = row("totalDebt")[i], m = row("cashAndInvestments")[i]; return c == null || d == null || m == null || c + d - m <= 0 ? null : c + d - m; };
   // Operating profit after the tax rate actually paid (21% when that isn't reported).
   const afterTax = (i: number) => {
-    const profit = year("operatingIncome", i), tax = year("incomeTax", i), before = year("pretaxIncome", i);
+    const profit = year("ebit", i) ?? year("operatingIncome", i), tax = year("incomeTax", i), before = year("pretaxIncome", i);
     return profit == null ? null : profit * (1 - (tax == null || before == null ? 0.21 : before <= 0 ? 0 : Math.min(0.35, Math.max(0, tax / before))));
   };
   // Debt and equity, less cash the business isn't using. Averaged with a year earlier, as for return on equity.
@@ -151,7 +151,7 @@ export function withRatios(t: Table, step: 1 | 4, priceAt: PriceAt): Table {
       roa: make((i) => ifPositive(year("netIncome", i), average("totalAssets", i))),
       currentRatio: make((i) => ifPositive(row("currentAssets")[i], row("currentLiabilities")[i])),
       debtToEquity: make((i) => ifPositive(row("totalDebt")[i], row("equity")[i])),
-      interestCover: make((i) => ifPositive(row("operatingIncome")[i], row("interestExpense")[i])),
+      interestCover: make((i) => ifPositive(row("ebit")[i] ?? row("operatingIncome")[i], row("interestExpense")[i])),
     },
   };
 }

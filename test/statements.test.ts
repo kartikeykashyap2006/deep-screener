@@ -151,3 +151,12 @@ test("quarters go on after a change of year-end", () => {
   assert.equal(quarterly.rows.revenue.at(-1), 420);
   assert.equal(new Set(quarterly.labels).size, quarterly.labels.length);
 });
+
+test("profit before interest and tax is worked out when no operating income is filed", () => {
+  const { ttm, annual } = buildStatements({ Revenues: usd(flows(10)), NetIncomeLoss: usd(flows(1)), IncomeLossFromContinuingOperationsBeforeIncomeTaxes: usd(flows(3)), InterestIncomeExpenseNonoperatingNet: usd(flows(-0.5)), DepreciationDepletionAndAmortization: usd(flows(1)) }, [])!;
+  const before = annual.rows.pretaxIncome[1]!;
+  assert.ok(Math.abs(annual.rows.ebit[1]! - before * (3.5 / 3)) < 1e-6);
+  assert.ok(Math.abs(annual.rows.ebitda[1]! - before * (4.5 / 3)) < 1e-6);
+  assert.equal(annual.rows.operatingIncome[1], null); // never shown as a filed figure
+  assert.equal("netInterest" in ttm.rows, false);
+});

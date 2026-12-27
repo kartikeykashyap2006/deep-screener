@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { usdRate } from "./fx.ts";
+import { OWN_TAGS } from "./ownlabels.ts";
 import { ifrsToUs, joinHistory, ownSplits, reportingCurrency, rulebook, usInCurrency } from "./ifrs.ts";
 import { mergeFacts, parseInstance, type Report } from "./instance.ts";
 import { buildStatements, day, type Facts, type Split, type Table } from "./statements.ts";
@@ -253,6 +254,7 @@ export async function buildForeign({ facts: given, company, splits }: { facts: R
   const own = main === "ifrs" ? ifrsToUs(ifrs, currency, bank) : usInCurrency(gaap, currency);
   const older = main === "ifrs" ? usInCurrency(gaap, currency) : ifrsToUs(ifrs, currency, bank);
   const us = joinHistory(own, older, since);
+  for (const tag of OWN_TAGS) if (gaap[tag]) Object.assign(us, usInCurrency({ [tag]: gaap[tag] }, currency));
 
   // Share counts a thousand or a million times too small or too large by mistake: earnings per share shows the real size.
   const implied = new Map<string, number>();
@@ -269,7 +271,7 @@ export async function buildForeign({ facts: given, company, splits }: { facts: R
 
   const listed = ownSplits(us, splits);
   const lastFiled = Math.max(...["NetIncomeLoss", "Assets", "EarningsPerShareBasic"].flatMap((t) => Object.values(us[t]?.units ?? {}).flat()).map((f) => day(f.filed)), 0);
-  const built = buildStatements(us, listed, bank);
+  const built = buildStatements(us, listed, bank, false, sicOf(company.cik).startsWith("6"));
   if (!built || !built.annual.labels.length) return null;
   const { annual } = built;
   let { quarterly, ttm } = built;

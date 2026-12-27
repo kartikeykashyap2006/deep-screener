@@ -309,9 +309,9 @@ function fixUnits(shares: Series, eps: Series, profit: Series) {
 const minus = (a: Value, b: Value) => (a === null || b === null ? null : a - b);
 
 // Lines that companies often leave out but which follow from the ones they report.
-function derive(rows: Record<string, Value[]>, isBank: boolean) {
+function derive(rows: Record<string, Value[]>, isBank: boolean, lender: boolean) {
   const each = (run: (i: number) => void) => rows.revenue.forEach((_, i) => run(i));
-  rows.opex = []; rows.ebitda = []; rows.freeCashFlow = []; rows.totalLiabilities = []; rows.totalDebt = []; rows.netCash = []; rows.cashAndInvestments = [];
+  rows.opex = []; rows.ebit = []; rows.ebitda = []; rows.freeCashFlow = []; rows.totalLiabilities = []; rows.totalDebt = []; rows.netCash = []; rows.cashAndInvestments = [];
   each((i) => {
     const r = (k: string) => rows[k][i];
     if (isBank && r("netInterestIncome") !== null && r("nonInterestIncome") !== null) {
@@ -332,7 +332,14 @@ function derive(rows: Record<string, Value[]>, isBank: boolean) {
     }
     rows.opex[i] = minus(r("grossProfit"), r("operatingIncome"));
     if (r("equity") === null) rows.equity[i] = minus(r("equityWithMinority"), r("minority") ?? 0);
-    rows.ebitda[i] = r("operatingIncome") === null || r("depreciation") === null ? null : r("operatingIncome")! + r("depreciation")!;
+    // Phillips 66 gives profit after tax and the tax, not the sum.
+    if (r("pretaxIncome") === null && r("allProfit") !== null && r("incomeTax") !== null) rows.pretaxIncome[i] = r("allProfit")! + r("incomeTax")!;
+    const net = r("netInterest"), earned = r("interestIncome");
+    if (!lender && r("interestExpense") === null && net !== null && earned !== null && earned >= net) rows.interestExpense[i] = earned - net;
+    // Nike, Eli Lilly and TJX state no operating income: profit before tax, with interest and other side income taken back out.
+    const paid = r("interestExpense"), before = r("pretaxIncome");
+    rows.ebit[i] = r("operatingIncome") ?? (lender || before === null ? null : paid !== null ? before + paid : net !== null ? before - net : minus(before, r("otherIncome")));
+    rows.ebitda[i] = r("ebit") === null || r("depreciation") === null ? null : r("ebit")! + r("depreciation")!;
     rows.freeCashFlow[i] = r("operatingCashFlow") === null || r("capex") === null ? null : r("operatingCashFlow")! - r("capex")!;
     if (r("totalAssets") === null) rows.totalAssets[i] = r("liabilitiesAndEquity"); // the two sides always match
     rows.totalLiabilities[i] = r("reportedLiabilities") ?? minus(r("liabilitiesAndEquity") ?? r("totalAssets"), r("equityWithMinority"));
@@ -352,7 +359,7 @@ function derive(rows: Record<string, Value[]>, isBank: boolean) {
     rows.cashAndInvestments[i] = r("cash") === null ? null : r("cash")! + (r("shortInvestments") ?? 0);
     rows.netCash[i] = minus(rows.cashAndInvestments[i], rows.totalDebt[i]);
   });
-  for (const k of ["allDebt", "dueSoon", "mostDebt", "bonds", "secured", "longLoans", "loans", "convertibles", "longLine", "creditLine", "otherDebt", "statedDebt", "reportedLiabilities", "liabilitiesAndEquity", "equityWithMinority", "minority"]) delete rows[k];
+  for (const k of ["netInterest", "otherIncome", "allProfit", "allDebt", "dueSoon", "mostDebt", "bonds", "secured", "longLoans", "loans", "convertibles", "longLine", "creditLine", "otherDebt", "statedDebt", "reportedLiabilities", "liabilitiesAndEquity", "equityWithMinority", "minority"]) delete rows[k];
 }
 
 /**
@@ -465,7 +472,7 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
       ttm.rows[name] = [FLOWS[name].unit === "perShare" || fits ? viaQuarters ?? viaYear : sane(viaYear) ?? sane(viaQuarters)];
     }
   }
-  for (const t of [annual, quarterly, ttm]) derive(t.rows, isBank);
+  for (const t of [annual, quarterly, ttm]) derive(t.rows, isBank, lender || isBank);
 
   // Drop leading periods that hold almost nothing.
   for (const t of [annual, quarterly]) {

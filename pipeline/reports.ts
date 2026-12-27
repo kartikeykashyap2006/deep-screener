@@ -34,7 +34,7 @@ export async function saveReports(raw: string, cik: number, recent: any, facts: 
     } catch (e) { problems.push((e as Error).message); }
   }
   if (ownLabels || needsClassHistory(facts["us-gaap"] ?? {})) {
-    const yearly = await classReports(raw, cik, recent, get);
+    const yearly = await classReports(raw, cik, recent, get, ownLabels);
     saved.push(...yearly.filter((y) => !saved.some((s) => s.accn === y.accn)));
   }
   writeFileSync(`${raw}/reports/${cik}.json`, JSON.stringify(saved));

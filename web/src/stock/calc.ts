@@ -37,11 +37,14 @@ export function priceGrowth(points: Points, years: number, now = points.at(-1)?.
 
 /** Banks, insurers and property trusts work differently, so some ratios don't suit them. */
 export type Special = "bank" | "insurer" | "reit" | null;
-export function special(c: Pick<Company, "industry" | "annual">): Special {
+export function special(c: Pick<Company, "industry" | "annual"> & { sector?: string }): Special {
   const is = (r: RegExp) => r.test(c.industry);
   if (is(/real estate investment trust|\breits?\b/i)) return "reit";
   if (is(/insurance|diversified holdings/i) && !is(/agents|brokers/i)) return "insurer";
-  if (is(/\bbanks?\b|savings inst|credit inst|security brokers|mortgage|lending/i) || lastOf(c.annual, "netInterestIncome") !== null) return "bank";
+  if (is(/\bbanks?\b|savings inst|credit inst|security brokers|mortgage|lending/i)) return "bank";
+  // American Express and State Street live off interest too. AMD also files such a line, but as a side note.
+  const interest = lastOf(c.annual, "netInterestIncome"), sales = lastOf(c.annual, "revenue");
+  if (c.sector === "Financials" && interest !== null && sales !== null && interest > 0.2 * sales) return "bank";
   return null;
 }
 
@@ -58,9 +61,10 @@ export function inDollars(c: Company): Company {
   return { ...c, currency: undefined, usdRate: undefined, adrRatio: undefined, shares: times(c.shares, adr ? 1 / adr : null), annual: table(c.annual), quarterly: table(c.quarterly), ttm: table(c.ttm) };
 }
 
-/** No debt lines and no interest means no debt. No debt lines but some interest means we don't know. Same rule as the screener. */
+/** No debt lines and no interest means no debt. Some interest, or a large company deep in liabilities (Paccar), means we don't know. Same rule as the screener. */
 function noDebt(t: Table): Table {
-  const none = t.ends.map((_, i) => cellOf(t, "totalDebt", i) === null && cellOf(t, "shortDebt", i) === null && !cellOf(t, "interestExpense", i) && cellOf(t, "totalAssets", i) !== null);
+  const none = t.ends.map((_, i) => cellOf(t, "totalDebt", i) === null && cellOf(t, "shortDebt", i) === null && !cellOf(t, "interestExpense", i) && cellOf(t, "totalAssets", i) !== null
+    && !(cellOf(t, "interestExpense", i) === null && cellOf(t, "totalAssets", i)! > 8e9 && (cellOf(t, "totalLiabilities", i) ?? 0) > 0.5 * cellOf(t, "totalAssets", i)!));
   if (!none.some(Boolean)) return t;
   const fill = (key: string, with_: (i: number) => Value) => t.ends.map((_, i) => (none[i] ? with_(i) : cellOf(t, key, i)));
   return { ...t, rows: { ...t.rows, totalDebt: fill("totalDebt", () => 0), longDebt: fill("longDebt", () => 0), netCash: fill("netCash", (i) => cellOf(t, "cashAndInvestments", i)) } };
@@ -190,7 +194,8 @@ export function today(c: Company, price?: number, paid: Value = null): Now {
   const t = (k: string) => c.ttm.rows[k]?.[0] ?? null;
   const cap = price && c.shares ? price * c.shares : null, debt = t("totalDebt"), cash = t("cashAndInvestments");
   const ev = cap === null || debt === null || cash === null ? null : cap + debt - cash;
-  const odd = c.shares !== null && t("sharesDiluted") !== null && (c.shares / t("sharesDiluted")! > 30 || t("sharesDiluted")! / c.shares > 30);
+  const each = t("sharesDiluted") ?? t("sharesBasic") ?? (t("epsDiluted") ? t("netIncome") !== null ? t("netIncome")! / t("epsDiluted")! : null : null);
+  const odd = c.shares !== null && each !== null && (c.shares / each > 30 || each / c.shares > 30);
   const eps = odd ? null : t("epsDiluted"), equity = t("equity"), end = Date.parse(c.ttm.ends[0]);
   const old = [c.quarterly, c.annual].map((x) => cellOf(x, "equity", x.ends.findIndex((e) => Math.abs(end - Date.parse(e) - 365 * DAY) < 20 * DAY))).find((v) => v !== null) ?? null;
   return {
@@ -199,7 +204,7 @@ export function today(c: Company, price?: number, paid: Value = null): Now {
     operatingMargin: ratio(t("operatingIncome"), t("revenue")), netMargin: ratio(t("netIncome"), t("revenue")),
     roe: equity === null || equity <= 0 || (old !== null && old <= 0) ? null : ratio(t("netIncome"), old === null ? equity : (equity + old) / 2),
     debtToEquity: ratio(debt, equity), netDebtToEbitda: debt === null || cash === null ? null : ratio(debt - cash, t("ebitda")),
-    interestCover: ratio(t("operatingIncome"), t("interestExpense")), currentRatio: ratio(t("currentAssets"), t("currentLiabilities")),
+    interestCover: ratio(t("ebit") ?? t("operatingIncome"), t("interestExpense")), currentRatio: ratio(t("currentAssets"), t("currentLiabilities")),
     dividendYield: price && paid ? paid / price : null, payout: paid ? ratio(paid, eps ?? ratio(t("netIncome"), c.shares)) : null, fcfPayout: ratio(t("dividendsPaid"), t("freeCashFlow")),
   };
 }

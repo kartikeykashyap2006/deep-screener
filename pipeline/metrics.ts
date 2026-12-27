@@ -14,7 +14,8 @@ export type Input = {
   /** The latest trading day across the market. */
   today: string;
 };
-export type Output = { values: Record<string, Value>; series: Record<string, Value[]>; notes: string[] };
+/** `worked`: latest figures worked out here rather than filed, in the company's currency, for its own page. */
+export type Output = { values: Record<string, Value>; series: Record<string, Value[]>; notes: string[]; worked?: { totalDebt: Value; ebit: Value; ebitda: Value } };
 
 const DAY = 86400e3;
 const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / DAY;
@@ -250,12 +251,14 @@ export function computeMetrics(x: Input): Output {
   const debtFrom = (get: (k: string) => Value): Value => {
     const total = get("totalDebt"), short = get("shortDebt"), interest = Math.abs(get("interestExpense") ?? 0), assets = get("totalAssets");
     if (known(total) || x.isBank || !known(assets)) return total;
-    return known(short) && short > 0 ? (interest <= 0.12 * short ? short : null) : interest <= 0.001 * assets ? 0 : null;
+    // Paccar and Textron name neither debt nor interest, and Ameriprise is a lender: silence there proves nothing.
+    if (!known(short) && !known(get("interestExpense")) && assets * (x.usdRate ?? 1) > 8e9 && (get("totalLiabilities") ?? 0) > 0.5 * assets) return null;
+    return known(short) && short > 0 ? (interest <= 0.12 * short ? short : null) : interest <= 0.002 * assets ? 0 : null;
   };
   // Companies such as Johnson & Johnson report no operating income: use profit before interest and tax.
   const ebit = (get: (k: string) => Value): Value => {
     const p = get("pretaxIncome"), i = get("interestExpense");
-    return get("operatingIncome") ?? (financial || !known(p) ? null : known(i) ? p + i : debtFrom(get) === 0 ? p : null);
+    return get("operatingIncome") ?? get("ebit") ?? (financial || !known(p) ? null : known(i) ? p + i : debtFrom(get) === 0 ? p : null);
   };
   const taxRate = (get: (k: string) => Value) => { const p = get("pretaxIncome"), tax = get("incomeTax"); return !known(p) || !known(tax) ? 0.21 : p <= 0 ? 0 : Math.min(0.35, Math.max(0, tax / p)); };
   const invested = (get: (k: string) => Value): Value => { const e = get("equity"), d = debtFrom(get), c = get("cashAndInvestments"); return known(e) && known(d) && known(c) ? e + d - c : null; };
@@ -302,6 +305,9 @@ export function computeMetrics(x: Input): Output {
     // T-Mobile gives only the part due soon in quarterly reports. Far below the year's total means the rest is missing.
     if (known(guess) && guess > 0 && !known(t("longDebt")) && (yearly("longDebt") ?? 0) > 0 && guess < 0.6 * (yearly("totalDebt") ?? 0)) return quarter ?? yearly("totalDebt");
     if (guess !== 0) return guess ?? quarter ?? yearly("totalDebt");
+    // Tencent Music stopped labelling its notes but still pays interest on them.
+    const paid = Math.abs(t("interestExpense") ?? yearly("interestExpense") ?? 0), size = t("totalAssets") ?? 0;
+    if (!known(yearly("totalDebt")) && paid > 0.001 * size && (years("totalDebt").slice(0, 3).find(known) ?? 0) > 0.01 * size) return null;
     return (yearly("totalDebt") ?? 0) > 0 ? quarter ?? yearly("totalDebt") : 0;
   };
   const debt = debtNow(), ebitNow = ebit(t), cash = t("cashAndInvestments");
@@ -436,7 +442,7 @@ export function computeMetrics(x: Input): Output {
   if (known(v.dividendYield) && v.dividendYield > 0.3) v.dividendYield = null;
   // A foreign listing with a yield this small and no payments in its own reports: the price site missed most of them.
   if (x.adrRatio !== undefined && !known(out) && known(v.dividendYield) && v.dividendYield < 0.001) for (const k of ["dividendYield", "dividendPerShare", "payoutRatio", "dividendYearsPaid", "dividendYearsGrown", "dividendRaisedYears10", "dividendCagr5", "dividendCagr10"]) v[k] = null;
-  return { values: v, series, notes };
+  return { values: v, series, notes, worked: { totalDebt: debt, ebit: ebitNow, ebitda } };
 }
 
 /** Joint rank on cheapness (operating profit / enterprise value) and quality (ROIC). 1 is best. */
