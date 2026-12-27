@@ -1,0 +1,82 @@
+# Deep Screener
+
+US stock research with 15 to 20 years of company financials, where most free tools stop at 3 to 5. Runs on laptop and phone.
+
+Most screeners show what a company looks like today. This one also shows whether it has held up: "revenue grew in at least 9 of the last 10 years" is a filter you fill in like a sentence.
+
+![Screener with a ten-year track record filter](docs/screener.jpg)
+
+| | |
+|---|---|
+| ![Company page](docs/stock.jpg) | ![Heat map](docs/heatmap.jpg) |
+
+<img src="docs/phone-stock.jpg" width="240" alt="Company page on a phone"> <img src="docs/phone-screener.jpg" width="240" alt="Screener on a phone">
+
+## What it does
+
+- **Screener:** about 5,200 companies and 100 measures, year-by-year track record filters, ready-made and saved screens, custom columns, CSV export, and links that reopen the same screen
+- **Company pages:** live price, charts from one day to full history, income statement, balance sheet, cash flow and ratios, valuation against the company's own past, dividends, financial health checks, insider trades, SEC filings and news
+- **Charts:** candles, volume, averages and comparisons. Press and drag to measure the change between any two dates.
+- **ETFs:** about 5,900 funds, most with holdings, breakdowns and overlap between funds
+- **Also:** compare, watchlists with holdings and price alerts, heat map, earnings calendar, and a plain-language guide to every number
+- Watchlists, screens and notes sync between devices
+
+## Where the data comes from
+
+| Data | Source |
+|---|---|
+| Financials, filings, insider trades, fund holdings | US Securities and Exchange Commission (SEC) |
+| Live prices, earnings dates, analyst ratings | Finnhub (free key) |
+| Price history, dividends, backup prices | Yahoo Finance |
+| Ratios and scores | Calculated here from the above |
+
+## How it works
+
+| Folder | What it does |
+|---|---|
+| `pipeline/` | Downloads SEC data and prices, then writes one small file per company and fund plus the screener table |
+| `worker/` | Cloudflare Worker: login, live data, saved lists |
+| `web/` | The app (React, TypeScript, plain CSS; charts are hand-written SVG) |
+| `shared/` | Data shapes and the list of measures, used by all three |
+| `test/` | Automated tests |
+
+The hard part is the pipeline. Companies label the same figure differently and change labels over time. It:
+
+- maps many SEC labels to one line per statement, and lets later restatements replace earlier figures
+- works out quarters that are only reported as year-to-date, including the fourth, which is never reported alone
+- puts per-share figures on today's share basis after stock splits
+- reads recent reports directly when the SEC's combined file is missing them
+- links companies that changed legal entity to their earlier history
+- handles foreign companies: other accounting rules, other currencies, and US shares that stand for several ordinary ones
+
+## Run it
+
+Needs Node 22.19 or newer.
+
+    npm install
+    cp .env.example .env             # a contact email, which the SEC asks for
+    cp .dev.vars.example .dev.vars   # a password, the same contact, and an optional Finnhub key
+    npm run data                     # first download takes a few hours and about 2 GB
+    npm run dev                      # http://localhost:8788
+    npm test
+
+## Put it online
+
+It fits Cloudflare's free plan:
+
+    npm run build
+    npx wrangler deploy
+    npx wrangler secret put APP_PASSWORD   # use 16 or more characters
+    npx wrangler secret put SEC_CONTACT
+    npx wrangler secret put FINNHUB_KEY    # optional
+
+## Known limits
+
+- SEC data in this format starts around 2009, with comparison years back to about 2007.
+- A missing figure shows as a dash, never as zero. Not every company reports every line.
+- Most foreign companies report once a year, so they have no quarterly view.
+- Fund holdings are published weeks to months late.
+- Prices in the screener are from the last data update. Company pages show live prices.
+- Price data is for personal use, so the app sits behind a password.
+
+This is a research tool, not investment advice.
