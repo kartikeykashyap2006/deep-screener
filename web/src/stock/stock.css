@@ -13,6 +13,7 @@
 .stk-keys dl div { flex-wrap: wrap; gap: 0 12px; } .stk-keys dd { margin-left: auto; } .stk-keys dd.stk-usual { flex: 1 0 100%; }
 .stk-two, .stk-three, .stk-four, .stk-areas { display: grid; gap: 24px 32px; margin-top: 12px; } .stk-two > *, .stk-three > *, .stk-four > *, .stk-areas > * { min-width: 0; }
 .stk-three { margin-top: 24px; } .stk-areas { gap: 16px; } .stk-two > section > h2 { margin-top: 24px; }
+@media (max-width: 719px) { .stk-four h3 a { display: inline-block; padding: 8px 0; } }
 @media (min-width: 720px) { .stk-two, .stk-four, .stk-areas { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 1000px) { .stk-three { grid-template-columns: repeat(3, 1fr); } .stk-areas { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 1200px) { .stk-four { grid-template-columns: repeat(4, 1fr); } }

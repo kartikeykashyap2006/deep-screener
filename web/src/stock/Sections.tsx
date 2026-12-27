@@ -8,7 +8,7 @@ import { date, fixed, NONE, percent, short } from "../format.ts";
 import { Link } from "../nav.tsx";
 import { valueOf } from "../screenerData.ts";
 import { getUser, saveUser } from "../store.ts";
-import { Change, show, Term } from "../ui.tsx";
+import { Change, Segments, show, Term } from "../ui.tsx";
 import { cellOf, median, priceGrowth, yearlyGrowth, yearsBefore, type Points } from "./calc.ts";
 import { standouts, yearly, type Context, type Fact } from "./checks.ts";
 import { helpFor } from "./shared.tsx";
@@ -136,18 +136,17 @@ export const Peers = memo(function Peers({ data, row }: { data?: ScreenerData; r
   );
 });
 
-type Holding = [string, number] | { symbol: string; weight: number };
 export const Holders = memo(function Holders({ symbol }: { symbol: string }) {
-  const { data } = useJson<Record<string, Holding[]>>("/data/etfs-by-stock.json", 3600_000);
-  const list = (Array.isArray(data?.[symbol]) ? data[symbol] : []).map((h) => (Array.isArray(h) ? { symbol: h[0], weight: h[1] } : h)).filter((h) => typeof h?.symbol === "string" && typeof h.weight === "number").sort((a, b) => b.weight - a.weight);
-  const [all, setAll] = useState(false);
+  const { data } = useJson<Record<string, [fund: string, percent: number, dollars?: number][]>>("/data/etfs-by-stock.json", 3600_000);
+  const [by, setBy] = useState<"money" | "share">("money"), [all, setAll] = useState(false);
+  const list = [...(data?.[symbol] ?? [])].sort((a, b) => (by === "money" ? (b[2] ?? 0) - (a[2] ?? 0) : 0) || b[1] - a[1]);
   if (!list.length) return null;
-  // Weights may be stored as fractions or as percent, like the ETF pages.
   return (
     <section className="stk-section">
       <h2>ETFs that hold it</h2>
-      <p className="dim small">Funds with the largest share of their money in {symbol}, from their latest public reports.</p>
-      <ul className="stk-funds">{list.slice(0, all ? 60 : 12).map((h) => <li key={h.symbol}><Link to={`/etf/${h.symbol}`}><b>{h.symbol}</b> <span className="dim">{fixed(h.weight, 1)}%</span></Link></li>)}</ul>
+      <p className="dim small">{by === "money" ? `Funds with the most money in ${symbol}` : `Funds with the largest share of their money in ${symbol}`}, from their latest public reports. The percentage is {symbol}'s share of the fund.</p>
+      <Segments label="Order funds by" value={by} options={[["money", "Most money"], ["share", "Largest share"]]} onChange={setBy} />
+      <ul className="stk-funds">{list.slice(0, all ? 60 : 12).map((h) => <li key={h[0]}><Link to={`/etf/${h[0]}`}><b>{h[0]}</b> <span className="dim">{fixed(h[1], 1)}%</span></Link></li>)}</ul>
       {list.length > 12 && <button onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${Math.min(60, list.length)}${list.length > 60 ? ` of ${list.length}` : ""}`}</button>}
     </section>
   );

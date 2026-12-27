@@ -216,11 +216,11 @@ export function buildEtfs() {
   save(`${OUT}/etfs.json`, entries);
   save(`${OUT}/etfs-index.json`, entries.map((e) => [e.symbol, e.name]));
   // For each stock: the funds with most money in it, and those with the largest share of theirs in it.
-  const size = new Map(entries.map((e) => [e.symbol, e.assets ?? 0])), byStock: Record<string, [string, number][]> = {};
+  const size = new Map(entries.map((e) => [e.symbol, e.assets ?? 0])), byStock: Record<string, [fund: string, percent: number, dollars: number][]> = {};
   for (const [stock, all] of [...holders].sort(([a], [b]) => (a < b ? -1 : 1))) {
     if (match.isFund(stock)) continue;
     const money = [...all].sort((a, b) => b[2] - a[2]).slice(0, 10), share = all.filter((h) => size.get(h[0])! >= 5e7).sort((a, b) => b[1] - a[1]).slice(0, 15);
-    byStock[stock] = [...new Map([...money, ...share].map((h) => [h[0], h[1]]))].map(([s, w]): [string, number] => [s, Number((w * 100).toFixed(w < 0.001 ? 3 : 2))]).filter((h) => h[1] > 0).sort((a, b) => b[1] - a[1]);
+    byStock[stock] = [...new Map([...money, ...share].map((h) => [h[0], h] as const)).values()].map(([s, w, dollars]): [string, number, number] => [s, Number((w * 100).toFixed(w < 0.001 ? 3 : 2)), Number(dollars.toPrecision(3))]).filter((h) => h[1] > 0).sort((a, b) => b[1] - a[1]);
     if (!byStock[stock].length) delete byStock[stock];
   }
   save(`${OUT}/etfs-by-stock.json`, byStock);

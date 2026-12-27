@@ -69,7 +69,7 @@ function noDebt(t: Table): Table {
 /** Some companies list debt only once a year. That figure stands in until the next yearly report, as in the screener. */
 function yearlyDebt(c: Company): Table {
   const t = c.ttm, i = c.annual.ends.length - 1, last = (key: string) => cellOf(c.annual, key, i);
-  if (!t.ends.length || i < 0 || cellOf(t, "totalDebt", 0) !== null || cellOf(t, "shortDebt", 0) !== null) return t;
+  if (!t.ends.length || i < 0 || cellOf(t, "totalDebt", 0) !== null || (cellOf(t, "shortDebt", 0) ?? 0) >= 0.6 * (last("totalDebt") ?? 0) && cellOf(t, "shortDebt", 0) !== null) return t;
   if ((Date.parse(t.ends[0]) - Date.parse(c.annual.ends[i])) / 864e5 >= 400) return t;
   const rows: Table["rows"] = { ...t.rows, interestExpense: [cellOf(t, "interestExpense", 0) ?? last("interestExpense")] }, debt = last("totalDebt"), cash = cellOf(t, "cashAndInvestments", 0);
   if (debt !== null && debt > 0) Object.assign(rows, { totalDebt: [debt], shortDebt: [last("shortDebt")], longDebt: [last("longDebt")], netCash: [cash === null ? null : cash - debt] });
