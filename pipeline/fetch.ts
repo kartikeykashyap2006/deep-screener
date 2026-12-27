@@ -3,7 +3,7 @@
 import { olderWeeks } from "../shared/older.ts";
 import { existsSync, mkdirSync, statSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { OWN_CAPEX } from "./capex.ts";
+import { hasOwnLabels } from "./ownlabels.ts";
 import { PREDECESSORS } from "./predecessors.ts";
 import { saveReports } from "./reports.ts";
 import { mainTicker } from "./tickers.ts";
@@ -129,7 +129,7 @@ await Promise.all([
       const json = await getFacts(cik);
       if (!json) { failed.push(`${symbol}: no SEC facts`); return; }
       const submissions = await getJson(`${RAW}/submissions/${cik}.json.gz`, `https://data.sec.gov/submissions/CIK${id(cik)}.json`, SEC, secTurn);
-      if (submissions) for (const p of await saveReports(RAW, cik, submissions.filings.recent, json.facts ?? {}, reportGet, symbol in OWN_CAPEX)) failed.push(`${symbol}: ${p}`);
+      if (submissions) for (const p of await saveReports(RAW, cik, submissions.filings.recent, json.facts ?? {}, reportGet, hasOwnLabels(symbol))) failed.push(`${symbol}: ${p}`);
       for (const old of PREDECESSORS[cik] ?? []) await getFacts(old);
     } catch (e) { failed.push(`${symbol}: ${(e as Error).message}`); }
     if (++done % 50 === 0) console.log(`facts ${done}/${chosen.length}`);

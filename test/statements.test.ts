@@ -4,7 +4,7 @@ import test from "node:test";
 import { dropFalseZeros, fixSlips } from "../pipeline/company.ts";
 import { parseInstance } from "../pipeline/instance.ts";
 import { tidyName } from "../pipeline/names.ts";
-import { buildStatements, type Fact, type Facts } from "../pipeline/statements.ts";
+import { buildStatements, type Fact, type Facts, ownReports } from "../pipeline/statements.ts";
 
 let n = 0;
 const fact = (start: string | undefined, end: string, val: number, form: string, filed: string, fy = 2025): Fact => ({ ...(start && { start }), end, val, form, filed, fy, fp: null, accn: `${form}-${filed}-${n++ && ""}` });
@@ -107,4 +107,47 @@ test("a zero between years of heavy spending is a missing line, not thrift", () 
   const t = { labels: [], ends: ["2019", "2020", "2021", "2022", "2023"], rows: { capex: [6e9, 0, 6e9, 1e6, 0], freeCashFlow: [1, 2, 3, 4, 5] } };
   dropFalseZeros(t); assert.deepEqual([t.rows.capex, t.rows.freeCashFlow], [[6e9, null, 6e9, 1e6, null], [1, null, 3, 4, null]]);
   const small = { labels: [], ends: ["2019", "2020"], rows: { capex: [2e6, 0] } }; dropFalseZeros(small); assert.deepEqual(small.rows.capex, [2e6, 0]);
+});
+
+test("debt listed kind by kind is added up, once each", () => {
+  const at = (val: number) => usd([fact(undefined, "2025-12-31", val, "10-K", "2026-02-01")]);
+  const long = (tags: Record<string, unknown>) => buildStatements({ ...facts, ...tags } as typeof facts, [])!.annual.rows.longDebt.at(-1);
+  assert.equal(long({ UnsecuredDebt: at(30), SeniorNotes: at(29), SecuredDebt: at(12), NotesPayable: at(5) }), 47); // the notes are the unsecured debt
+  assert.equal(long({ SeniorNotes: at(30), LineOfCredit: at(500) }), 30); // the size of the line, not what was drawn
+  assert.equal(long({ LongTermDebt: at(40), LongTermDebtCurrent: at(4) }), 36);
+  assert.equal(long({ LineOfCredit: at(0) }), null);
+});
+
+test("another company's figures in merger papers are left out", () => {
+  const f = (val: number, form: string, accn: string) => ({ ...fact("2024-01-01", "2024-12-31", val, form, "2025-02-01"), accn });
+  const kept = ownReports({ NetIncomeLoss: usd([f(616, "10-K", "a"), f(1111, "8-K", "b")]), Revenues: usd([f(2400, "10-K", "a"), f(7000, "8-K", "b"), f(2390, "8-K", "c")]) } as typeof facts);
+  assert.deepEqual([kept.NetIncomeLoss.units.USD.length, kept.Revenues.units.USD.map((x) => x.val)], [1, [2400, 2390]]);
+});
+
+test("the last 12 months follow quarters corrected in the yearly report", () => {
+  const list = [...flows(1).filter((f) => f.end !== "2025-09-30"), fact("2025-01-01", "2025-09-30", 110, "10-Q", "2025-11-01"), fact("2025-07-01", "2025-09-30", 60, "10-Q", "2025-11-01"),
+    fact("2025-07-01", "2025-09-30", 40, "10-K", "2026-02-01"), fact("2025-10-01", "2025-12-31", 50, "10-K", "2026-02-01")];
+  const { quarterly, ttm } = buildStatements({ ...facts, NetIncomeLoss: usd(list) }, [])!;
+  assert.deepEqual(quarterly.rows.netIncome, [20, 30, 40, 50, 60]); assert.equal(ttm.rows.netIncome[0], 180);
+});
+
+test("sales are the label that squares with costs and profit", () => {
+  const tags = { ...facts, Revenues: usd(flows(12)), RevenueFromContractWithCustomerExcludingAssessedTax: usd(flows(10)), CostsAndExpenses: usd(flows(8)) };
+  assert.equal(buildStatements(tags, [])!.annual.rows.revenue[1], 1400);
+  assert.equal(buildStatements({ ...tags, CostsAndExpenses: usd(flows(7)) }, [])!.annual.rows.revenue[1], 1680); // nothing fits: the largest stays
+});
+
+test("a full year dated as the last quarter becomes the year", () => {
+  const list = flows(10).filter((f) => f.end !== "2025-12-31"); list.push(fact("2025-10-01", "2025-12-31", 1400, "10-K", "2026-02-01"));
+  const { annual, quarterly } = buildStatements({ ...facts, Revenues: usd(list) }, [])!;
+  assert.deepEqual([annual.rows.revenue[1], quarterly.rows.revenue[3]], [1400, 500]);
+});
+
+test("quarters go on after a change of year-end", () => {
+  const more = [fact("2026-01-01", "2026-06-30", 700, "10-KT", "2026-08-01"), fact("2026-07-01", "2026-09-30", 410, "10-Q", "2026-11-01"), fact("2026-10-01", "2026-12-31", 415, "10-Q", "2027-02-01"), fact("2027-01-01", "2027-03-31", 420, "10-Q", "2027-05-01")];
+  const { annual, quarterly } = buildStatements({ ...facts, Revenues: usd([...flows(10), ...more]) }, [])!;
+  assert.equal(annual.ends.at(-1), "2025-12-31"); // the short year is no yearly column
+  assert.equal(quarterly.ends.at(-1), "2027-03-31");
+  assert.equal(quarterly.rows.revenue.at(-1), 420);
+  assert.equal(new Set(quarterly.labels).size, quarterly.labels.length);
 });

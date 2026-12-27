@@ -7,7 +7,7 @@ export type Facts = Record<string, { units: Record<string, Fact[]> }>;
 export type Split = { date: string; ratio: number };
 type Value = number | null;
 export type Table = { labels: string[]; ends: string[]; rows: Record<string, Value[]> };
-type Year = { start: number; end: number; label: number; quarters: (number | null)[]; open: boolean };
+type Year = { start: number; end: number; label: number; quarters: (number | null)[]; open: boolean; stub?: boolean };
 
 const DAY = 86400000;
 export const day = (iso: string) => Math.round(Date.parse(iso) / DAY);
@@ -25,7 +25,7 @@ type Span = { start: number; end: number; val: number; filed: string; past?: Spa
 // newest value a round thousand or million times off from two or more that agree: a unit slip.
 function readTag(facts: Facts, tag: string, item: Item, splits: Split[]): Span[] {
   const unit = item.unit ?? "usd";
-  const best = new Map<string, Span>(), all = new Map<string, Span[]>(), yearly = new Set<string>();
+  const best = new Map<string, Span>(), all = new Map<string, Span[]>(), yearly = new Set<string>(), yearlyForm = new Set<string>();
   // The same amount on two different quarters of one report: one of the dates is wrong.
   const sameAmount = new Map<string, Set<string>>();
   for (const f of facts[tag]?.units[UNITS[unit]] ?? []) if (f.start && f.val && /^10-Q/.test(f.form)) {
@@ -44,6 +44,7 @@ function readTag(facts: Facts, tag: string, item: Item, splits: Split[]): Span[]
     // After a reverse merger the quarterly report shows the other company's year-end. Keep our own.
     if (!f.start && unit === "usd" && seen && yearly.has(key) && /^10-Q/.test(f.form) && !(val / seen.val > 0.6 && val / seen.val < 1.67)) continue;
     if (!f.start && /^10-K/.test(f.form)) yearly.add(key);
+    if (f.start && /^10-K/.test(f.form)) yearlyForm.add(`${day(f.start)}|${day(f.end)}`);
     if (list) list.push(span); else all.set(key, [span]);
     if (!seen || seen.filed < f.filed) best.set(key, span);
   }
@@ -53,6 +54,12 @@ function readTag(facts: Facts, tag: string, item: Item, splits: Split[]): Span[]
     if (rest.length > 1 && rest.every(off)) best.set(key, rest.sort((a, b) => a.filed.localeCompare(b.filed)).at(-1)!);
   }
   const out = [...best.entries()].map(([key, span]) => ({ ...span, past: all.get(key)!.sort((a, b) => a.filed.localeCompare(b.filed)) }));
+  // L3Harris dated a full year as its last quarter, and filed no full year. It fits when it is a bit more than the nine months before.
+  if (!item.average && unit !== "perShare") for (const s of out) {
+    if (!yearlyForm.has(`${s.start}|${s.end}`) || s.end - s.start > 105 || s.end - s.start < 75 || out.some((y) => near(y.end, s.end, 3) && y.end - y.start > 340)) continue;
+    const nine = out.find((y) => near(y.end, s.start - 1, 3) && y.end - y.start > 255 && y.end - y.start < 290);
+    if (nine && nine.val > 0 && s.val > 1.15 * nine.val && s.val < 1.6 * nine.val) s.start = nine.start;
+  }
   // A full-year amount dated as the last quarter.
   return item.average || unit !== "usd" ? out : out.filter((s) => !(s.val && s.end - s.start < 105 && out.some((y) => near(y.end, s.end, 3) && y.end - y.start > 340 && near(y.val / s.val, 1, 0.001))));
 }
@@ -64,7 +71,7 @@ export function findYears(facts: Facts): Year[] {
   for (const tag of ANCHORS) {
     for (const list of Object.values(facts[tag]?.units ?? {})) {
       for (const f of list) {
-        if (!f.start) continue;
+        if (!f.start || f.end > f.filed) continue; // a report can't cover days still to come
         const length = day(f.end) - day(f.start);
         if (/^10-K/.test(f.form) && length > 340 && length < 385) annual.push(f);
         else if (/^10-K/.test(f.form) && length > 5 && length < 340) young.push(f);
@@ -73,6 +80,7 @@ export function findYears(facts: Facts): Year[] {
     }
   }
   // A company in its first year has only a short one, or none yet.
+  const short = annual.length ? young.filter((f) => day(f.end) - day(f.start!) > 60) : [];
   if (!annual.length) annual.push(...young);
   if (!annual.length) return firstYear(interim);
 
@@ -97,6 +105,7 @@ export function findYears(facts: Facts): Year[] {
   const plain = (end: number) => new Date((end - 10) * DAY).getUTCFullYear();
   const tally = new Map<number, number>();
   for (const f of own.values()) {
+    if (short.some((s) => s.accn === f.accn && s.end > f.end)) continue; // that report is named after its short year
     const offset = (f.fy ?? NaN) - plain(day(f.end));
     if (Math.abs(offset) <= 1) tally.set(offset, (tally.get(offset) ?? 0) + 1);
   }
@@ -109,18 +118,24 @@ export function findYears(facts: Facts): Year[] {
     const end = day(f.end), top = newest.get(f.accn)!;
     if (end === top || near(top - end, 364, 8)) quarterEnds.add(end);
   }
-  const last = years.at(-1)!;
-  const spans = years.map((y) => ({ ...y, open: false }));
+  let last = years.at(-1)!;
+  const spans = years.map((y) => ({ ...y, open: false, stub: false }));
   const latest = Math.max(...newest.values(), 0);
-  if (latest > last.end + 40) spans.push({ start: last.end + 1, end: last.end + 365, votes: 0, open: true });
+  // Ferguson moved its year-end from July to December, and Skydance began in the middle of a year. Such a short
+  // year gets no yearly column, but the quarters after it need a place. The same when a yearly report is missing.
+  const bridge = (end: number) => { last = { start: last.end + 1, end, votes: 0 }; spans.push({ ...last, open: false, stub: true }); };
+  const shortEnd = Math.max(0, ...short.map((f) => day(f.end)));
+  if (shortEnd > last.end + 60 && shortEnd < last.end + 385) bridge(shortEnd);
+  while (latest > last.end + 385) bridge(last.end + 365);
+  if (latest > last.end + 40) spans.push({ start: last.end + 1, end: last.end + 365, votes: 0, open: true, stub: false });
 
-  return spans.map(({ start, end, open }) => {
+  return spans.map(({ start, end, open, stub }) => {
     const quarters: (number | null)[] = [null, null, null];
     for (const q of quarterEnds) {
       if (q <= start + 40 || q >= end - 40) continue;
       quarters[Math.min(3, Math.max(1, Math.round((q - start) / 91.25))) - 1] = q;
     }
-    return { start, end, open, label: plain(end) + offset, quarters };
+    return { start, end, open, stub, label: plain(end) + offset, quarters };
   });
 }
 
@@ -152,12 +167,13 @@ function flowSeries(spans: Span[], years: Year[], average: boolean, asRestated?:
     const then = ends.map((e, i) => (e === null ? null : find(y.start, e)?.past?.findLast((s) => filed !== undefined && !asRestated?.has(n) && s.filed <= filed)?.val ?? toDate[i]));
     const q: Value[] = ends.map((e, i) => {
       if (e === null) return null;
-      const before = i === 0 ? y.start - 1 : ends[i - 1];
-      if (before === null) return null;
+      // A nine-month year has only two quarters before its last one.
+      const j = ends.findLastIndex((x, k) => k < i && x !== null), before = j < 0 ? y.start - 1 : ends[j]!;
+      if (j !== i - 1 && (e - before < 75 || e - before > 105)) return null;
       const direct = at(before + 1, e);
       if (direct !== null) return direct;
       if (average) return null;
-      return i > 0 && toDate[i] !== null && toDate[i - 1] !== null ? toDate[i]! - (i === 3 ? then : toDate)[i - 1]! : null;
+      return j >= 0 && toDate[i] !== null && toDate[j] !== null ? toDate[i]! - (i === 3 ? then : toDate)[j]! : null;
     });
     year.push(full);
     quarter.push(q);
@@ -215,17 +231,42 @@ function resolve(item: Item, read: (tag: string) => Series): Series {
   return zip(better ? [part, main] : [main, part], first);
 }
 
+/** Long-term debt from its kinds, and the largest of them. Notes and loans can be the same money under two names. */
+function byKind(r: (k: string) => Value): { sum: number; top: number } | null {
+  const kinds = ["bonds", "secured", r("longLoans") ? "longLoans" : "loans", "convertibles", "otherDebt", "longLine"], parts: number[] = [], short = r("shortDebt");
+  const add = (v: Value) => { if (v !== null && v > 0 && !parts.some((p) => near(v / p, 1, 0.03))) parts.push(v); }, sum = () => parts.reduce((a, b) => a + b, 0);
+  kinds.forEach((k) => add(r(k)));
+  // Some file the size of a credit line, not what they have drawn. Next to larger debts a small one is believable.
+  const line = r("creditLine");
+  if (line !== null && line !== short && (!parts.length || line < 0.4 * sum())) add(line);
+  // Only zeros, or a sliver next to large short-term debt (Deere), says nothing about the rest.
+  return parts.length && !(parts.length === 1 && short !== null && short > 2 * parts[0] && r("dueSoon") === null) ? { sum: sum(), top: Math.max(...parts) } : null;
+}
+
+/** Merger papers (8-K) can hold another company's yearly figures under this one's number. Leaves those reports out. */
+export function ownReports(facts: Facts): Facts {
+  const strange = new Set<string>();
+  for (const tag of ["NetIncomeLoss", "Assets", "StockholdersEquity"]) for (const list of Object.values(facts[tag]?.units ?? {})) {
+    const own = new Map(list.filter((f) => /^10-[KQ]/.test(f.form)).map((f) => [`${f.start}|${f.end}`, f.val]));
+    for (const f of list) { const v = own.get(`${f.start}|${f.end}`); if (/^8-K/.test(f.form) && v && f.val && !(f.val / v > 0.7 && f.val / v < 1.43)) strange.add(f.accn); }
+  }
+  if (!strange.size) return facts;
+  return Object.fromEntries(Object.entries(facts).map(([tag, { units }]) => [tag, { units: Object.fromEntries(Object.entries(units).map(([u, list]) => [u, list.filter((f) => !strange.has(f.accn))])) }]));
+}
+
 /**
  * After a spin-off the same nine months exist twice: as first reported, and restated without the part that left.
  * The full year may be on either basis. Whichever leaves a fourth quarter like the other three belongs with it.
  */
-function restatedYears(sales: Series): Set<number> {
+function restatedYears(sales: Series, swings = false): Set<number> {
   const out = new Set<number>();
   sales.year.forEach((full, i) => {
     const n = sales.toDate[i].slice(0, 3).findLastIndex((v) => v !== null), then = sales.known[i][n], now = sales.toDate[i][n];
     if (full === null || n < 0 || !then || !now || near(then / now, 1, 0.005)) return;
     const odd = (ytd: number) => { const rest = (full - ytd) / (3 - n) / (ytd / (n + 1)); return rest > 0 ? Math.abs(Math.log(rest)) : Infinity; };
-    if (odd(now) < odd(then)) out.add(i);
+    // Cash flow swings by season and can be negative, so there only a wide gap counts.
+    const far = (ytd: number) => Math.abs((full - ytd) / (3 - n) - ytd / (n + 1));
+    if (swings ? Math.abs(now - then) > 0.3 * Math.abs(full) && far(now) < 0.5 * far(then) : odd(now) < odd(then)) out.add(i);
   });
   return out;
 }
@@ -295,9 +336,15 @@ function derive(rows: Record<string, Value[]>, isBank: boolean) {
     rows.freeCashFlow[i] = r("operatingCashFlow") === null || r("capex") === null ? null : r("operatingCashFlow")! - r("capex")!;
     if (r("totalAssets") === null) rows.totalAssets[i] = r("liabilitiesAndEquity"); // the two sides always match
     rows.totalLiabilities[i] = r("reportedLiabilities") ?? minus(r("liabilitiesAndEquity") ?? r("totalAssets"), r("equityWithMinority"));
-    if (r("longDebt") === null && r("reportedDebt") !== null) rows.longDebt[i] = Math.max(0, r("reportedDebt")! - (r("shortDebt") ?? 0));
+    const owed = r("totalLiabilities"), short = r("shortDebt") ?? 0, most = r("mostDebt");
+    if (r("longDebt") === null) {
+      const all = r("allDebt"), kinds = byKind(r), stated = r("statedDebt"), fits = (v: number) => v > 0 && (owed === null || v + short <= owed);
+      const whole = all === null && most === null ? null : Math.max(0, (all ?? 0) - short, (most ?? 0) - (r("dueSoon") ?? 0));
+      // One kind of debt larger than the "total": the total covers something else.
+      if (whole !== null && !(kinds && kinds.top > 1.05 * whole + short && fits(kinds.sum))) rows.longDebt[i] = whole;
+      else rows.longDebt[i] = [(stated ?? 0) > 1.3 * (kinds?.sum ?? 0) ? stated : null, kinds?.sum, stated, kinds?.top].find((v) => v != null && fits(v)) ?? null;
     // Public Storage files 0 for one kind of note, next to its real total.
-    if (r("allLongDebt") !== null && r("longDebt") !== null && r("allLongDebt")! > 2 * (r("longDebt")! + (r("shortDebt") ?? 0)) && r("allLongDebt")! <= (r("totalLiabilities") ?? 0)) rows.longDebt[i] = r("allLongDebt")! - (r("shortDebt") ?? 0);
+    } else if (most !== null && most > 2 * (r("longDebt")! + short) && (owed === null || most <= owed)) rows.longDebt[i] = most - (r("dueSoon") ?? 0);
     // Short-term debt alone would badly understate the total, so leave it blank.
     rows.totalDebt[i] = r("longDebt") === null ? null : r("longDebt")! + (r("shortDebt") ?? 0);
     // Debt is part of what a company owes, so a larger figure (often a face value or a credit limit) is wrong.
@@ -305,7 +352,7 @@ function derive(rows: Record<string, Value[]>, isBank: boolean) {
     rows.cashAndInvestments[i] = r("cash") === null ? null : r("cash")! + (r("shortInvestments") ?? 0);
     rows.netCash[i] = minus(rows.cashAndInvestments[i], rows.totalDebt[i]);
   });
-  for (const k of ["reportedDebt", "allLongDebt", "reportedLiabilities", "liabilitiesAndEquity", "equityWithMinority", "minority"]) delete rows[k];
+  for (const k of ["allDebt", "dueSoon", "mostDebt", "bonds", "secured", "longLoans", "loans", "convertibles", "longLine", "creditLine", "otherDebt", "statedDebt", "reportedLiabilities", "liabilitiesAndEquity", "equityWithMinority", "minority"]) delete rows[k];
 }
 
 /**
@@ -316,15 +363,36 @@ function officialTotal(sales: Series, read: (tag: string) => Series): Series {
   return zip([sales, zip([read("Revenues"), read("RegulatedAndUnregulatedOperatingRevenue")], first)], ([all, total]) => (all !== null && total !== null && total < all && total > 0.4 * all ? total : all));
 }
 
-export function buildStatements(facts: Facts, splits: Split[], isBank = false, hedges = false) {
+/**
+ * Republic Services files its sales before taking out what its own businesses bill each other. Costs plus operating
+ * profit must give the sales, so where one label fits that exactly and the largest doesn't, it is the right one.
+ */
+function balancedSales(sales: Series, read: (tag: string) => Series): Series {
+  const both = [["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet"].map(read), [read("CostsAndExpenses"), read("OperatingIncomeLoss")]].flat();
+  return zip([sales, ...both], ([all, ...rest]) => {
+    const [costs, profit] = rest.slice(-2);
+    if (all === null || costs === null || profit === null || near(all / (costs + profit), 1, 0.01)) return all;
+    return rest.slice(0, -2).find((v) => v !== null && v > 0 && near(v / (costs + profit), 1, 0.002)) ?? all;
+  });
+}
+
+export function buildStatements(filed: Facts, splits: Split[], isBank = false, hedges = false, lender = false) {
+  const facts = ownReports(filed);
   const years = findYears(facts);
   if (!years.length) return null;
   const all: Record<string, Series> = {};
   const asRestated = restatedYears(resolve(FLOWS.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false)));
   for (const [name, item] of Object.entries(FLOWS)) {
-    all[name] = resolve(item, (tag) => flowSeries(readTag(facts, tag, item, splits), years, !!item.average, asRestated));
+    // Coinbase moved customer money out of its cash flow: the same choice of basis, but only for that line.
+    const own = name === "operatingCashFlow" ? new Set([...asRestated, ...restatedYears(resolve(item, (tag) => flowSeries(readTag(facts, tag, item, splits), years, false)), true)]) : asRestated;
+    all[name] = resolve(item, (tag) => flowSeries(readTag(facts, tag, item, splits), years, !!item.average, own));
   }
   if (hedges) all.revenue = officialTotal(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
+  // Annaly and other mortgage funds state no total: the interest they receive is their income. Only when nothing else is known.
+  if (lender && all.revenue.year.at(years.at(-1)!.open ? -2 : -1) == null && all.revenue.quarter.at(-1)!.every((v) => v === null)) {
+    all.revenue = zip([all.revenue, flowSeries(readTag(facts, "InterestIncomeOperating", FLOWS.revenue, splits), years, false, asRestated)], first);
+  }
+  all.revenue = balancedSales(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   all.revenue = withoutExcise(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   for (const [shares, eps] of [["sharesBasic", "epsBasic"], ["sharesDiluted", "epsDiluted"]]) fixUnits(all[shares], all[eps], all.netIncome);
   for (const [name, item] of Object.entries(FLOWS)) {
@@ -350,11 +418,13 @@ export function buildStatements(facts: Facts, splits: Split[], isBank = false, h
     all[name] = resolve(item, (tag) => balanceSeries(readTag(facts, tag, item, splits), years));
   }
 
-  const closed = years.map((y, i) => ({ y, i })).filter(({ y }) => !y.open);
+  const closed = years.map((y, i) => ({ y, i })).filter(({ y }) => !y.open && !y.stub);
   const annual: Table = { labels: closed.map(({ y }) => `FY ${y.label}`), ends: closed.map(({ y }) => iso(y.end)), rows: {} };
   let cells: { label: string; end: number; i: number; q: number }[] = [];
   years.forEach((y, i) => [...y.quarters, y.open ? null : y.end].forEach((end, q) => {
-    if (end !== null) cells.push({ label: `Q${q + 1} ${y.label}`, end, i, q });
+    // A short year after a full one with the same name: call its quarters by their last month.
+    const again = y.stub && y.label === years[i - 1]?.label;
+    if (end !== null) cells.push({ label: again ? `${new Date(end * DAY).toLocaleString("en-US", { month: "short", timeZone: "UTC" })} ${y.label}` : `Q${q + 1} ${y.label}`, end, i, q });
   }));
   // Fiscal years overlap when a company moves its year end.
   cells = cells.sort((a, b) => a.end - b.end || a.i - b.i).filter((c, i, all) => !all[i + 1] || all[i + 1].end - c.end > 20);
@@ -388,7 +458,11 @@ export function buildStatements(facts: Facts, splits: Split[], isBank = false, h
       const viaQuarters = joined ? total(q) : null;
       // Sales below zero means the label changed between the reports being combined.
       const sane = (v: Value) => (name === "revenue" && v !== null && v < 0 ? null : v);
-      ttm.rows[name] = [FLOWS[name].unit === "perShare" ? viaQuarters ?? viaYear : sane(viaYear) ?? sane(viaQuarters)];
+      // Visteon corrected its earlier quarters in the yearly report. When last year's quarters, as shown, add up to
+      // that year, the latest four do too. Not after a spin-off, where the quarters before it still count the whole.
+      const parts = i > 0 ? total(s.quarter[i - 1]) : null, full = i > 0 ? s.year[i - 1] : null;
+      const fits = name !== "revenue" && rebased === undefined && viaQuarters !== null && parts !== null && full !== null && Math.abs(parts - full) <= 0.005 * Math.max(...s.quarter[i - 1].map((v) => Math.abs(v!)));
+      ttm.rows[name] = [FLOWS[name].unit === "perShare" || fits ? viaQuarters ?? viaYear : sane(viaYear) ?? sane(viaQuarters)];
     }
   }
   for (const t of [annual, quarterly, ttm]) derive(t.rows, isBank);
@@ -402,6 +476,10 @@ export function buildStatements(facts: Facts, splits: Split[], isBank = false, h
   }
   return { annual, quarterly, ttm, ...(rebased !== undefined && { rebased }) };
 }
+
+/** The date of the newest share count in the SEC's combined file. */
+export const countedOn = (dei: Facts, facts: Facts): string => [dei.EntityCommonStockSharesOutstanding, facts.CommonStockSharesOutstanding, facts.WeightedAverageNumberOfSharesOutstandingBasic, facts.WeightedAverageNumberOfDilutedSharesOutstanding]
+  .flatMap((t) => t?.units.shares ?? []).map((f) => f.end).sort().at(-1) ?? "";
 
 // Shares outstanding today. The cover page of the latest report is newest and nearly always right;
 // the statements only step in when it is missing, or to show that it was filed in thousands.

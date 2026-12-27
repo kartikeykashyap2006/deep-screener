@@ -1,5 +1,5 @@
 // Everything about one company: statements, metrics and labels, from the raw downloads.
-import { OWN_CAPEX } from "./capex.ts";
+import { ownLabels } from "./ownlabels.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import type { Company, Table, Value } from "../shared/types.ts";
@@ -12,7 +12,7 @@ import { tidyName } from "./names.ts";
 import { PREDECESSORS } from "./predecessors.ts";
 import { readGz, readPrices } from "./prices.ts";
 import { countryOf, placeOf } from "./sectors.ts";
-import { buildStatements, currentShares, type Facts, type Split } from "./statements.ts";
+import { buildStatements, countedOn, currentShares, type Facts, type Split } from "./statements.ts";
 
 export const RAW = "data/raw";
 export type Listed = { cik: number; name: string; symbol: string; exchange: string; aliases: string[]; sic: string; industry: string; form?: string };
@@ -45,6 +45,11 @@ export function dropFalseZeros(annual: Table) {
   capex?.forEach((v, i) => { if (v === 0 && capex.slice(Math.max(0, i - 2), i + 3).some((n) => (n ?? 0) > 5e7)) { capex[i] = null; if (freeCashFlow) freeCashFlow[i] = null; } });
 }
 
+/** Their cover page counts shares they bought back and still hold, or leaves out a class (Hamilton). The count behind earnings per share is the truer one. */
+const BY_EARNINGS = new Set(["ACN", "IHG", "BAP", "RLX", "HG"]);
+/** Classes the count gets wrong, from the latest yearly report: Sportradar's class B is worth a tenth of a class A, and Gerdau's preferred shares are left out. */
+const CLASS_MIX: Record<string, number> = { SRAD: 0.2771, GGB: 2.7533 };
+
 const isBank = (sic: string) => /^(602|603|6199|6211)/.test(sic);
 const round = (v: Value) => (v === null || !Number.isFinite(v) ? null : Math.abs(v) >= 1000 ? Math.round(v) : Math.round(v * 1e4) / 1e4);
 
@@ -72,12 +77,18 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   for (const r of existsSync(reports) ? JSON.parse(readFileSync(reports, "utf8")) : []) {
     const xml = `${RAW}/reports/${r.accn}.xml.gz`;
     if (!existsSync(xml)) continue;
-    const { facts: extra, classShares, classFacts: perClass } = parseInstance(gunzipSync(readFileSync(xml)).toString(), r, c.name, OWN_CAPEX[c.symbol]);
+    const { facts: extra, classShares, classFacts: perClass } = parseInstance(gunzipSync(readFileSync(xml)).toString(), r, c.name, ownLabels(c.symbol));
     mergeFacts(facts, extra);
     // An old report's classes say nothing about today when a newer cover gives one count.
     const newest = (list: { end: string }[]) => list.map((f) => f.end).sort().at(-1) ?? "";
     if (days(newest(classShares), newest(facts.dei?.EntityCommonStockSharesOutstanding?.units.shares ?? [])) < 45) classes ??= sumClasses(c.symbol, classShares);
     classFacts.push(...perClass);
+  }
+  // Republic Services' "Revenues" counts what its own businesses bill each other. Its customer sales are the real total.
+  const gross = c.symbol === "RSG" ? facts["us-gaap"]?.Revenues?.units.USD : undefined;
+  if (gross) {
+    const paid = new Set(facts["us-gaap"].RevenueFromContractWithCustomerExcludingAssessedTax?.units.USD?.map((f) => `${f.start}|${f.end}`));
+    facts["us-gaap"].Revenues.units.USD = gross.filter((f) => !paid.has(`${f.start}|${f.end}`));
   }
   fixScales([facts["us-gaap"], facts["ifrs-full"]]);
   if (classFacts.length && facts["us-gaap"]) fillFromClasses(facts["us-gaap"], classFacts, c.symbol);
@@ -88,12 +99,14 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   const hedges = /^(10|12|13|29|46|49)/.test(c.sic) || c.symbol === "MA";
 
   // The classes on the cover added together beat a count from the statements, unless some are clearly missing.
-  const pickShares = (counted: Value): Value => (classes === null || (counted !== null && c.symbol !== "BRK-B" && c.symbol !== "BH-A" && classes < counted * 0.9 && classes > counted * 0.02) ? counted : classes);
+  // Coca-Cola Consolidated gives no other count since 2020: an old one says nothing.
+  const old = !!facts["us-gaap"] && days(countedOn(facts.dei ?? {}, facts["us-gaap"]), facts["us-gaap"].Assets?.units.USD?.map((f) => f.end).sort().at(-1) ?? today) > 400;
+  const pickShares = (counted: Value): Value => (classes === null || (!old && counted !== null && c.symbol !== "BRK-B" && c.symbol !== "BH-A" && classes < counted * 0.9 && classes > counted * 0.02) ? counted : classes);
   // A changed depositary ratio shows up as a split of the listed share only, not of the ordinary ones.
   const splits = c.cik in RECEIPTS && facts["us-gaap"] ? ownSplits(facts["us-gaap"], prices.splits) : prices.splits;
   let built: Built | null = null;
   const home = () => {
-    const s = facts["us-gaap"] && buildStatements(facts["us-gaap"], splits, bank, hedges);
+    const s = facts["us-gaap"] && buildStatements(facts["us-gaap"], splits, bank, hedges, !c.sic || c.sic.startsWith("6"));
     // Reports in another currency give rows with nothing in them.
     if (!s || !s.annual.labels.length || !["netIncome", "totalAssets", "revenue"].some((k) => s.ttm.rows[k][0] !== null || s.annual.rows[k].some((v) => v !== null))) return null;
     const last = (k: string) => s.ttm.rows[k]?.[0] ?? null, per = last("epsDiluted"), profit = last("netIncome");
@@ -106,6 +119,8 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   if (!built || !built.annual.labels.length) throw new Skip(form === "10-K" ? "no usable statements" : `no usable statements (${form})`);
 
   const { annual, quarterly, ttm } = built;
+  if (BY_EARNINGS.has(c.symbol)) built.shares = quarterly.rows.sharesBasic?.at(-1) ?? annual.rows.sharesBasic?.at(-1) ?? built.shares;
+  if (built.shares !== null && c.symbol in CLASS_MIX) built.shares *= CLASS_MIX[c.symbol];
   // A foreign bank earning more than its revenue: only a small part of the revenue was labelled.
   if (bank && form !== "10-K") for (const t of [annual, quarterly, ttm]) {
     t.rows.revenue = t.rows.revenue.map((v, i) => (v !== null && v > 0 && (t.rows.netIncome?.[i] ?? 0) > 1.5 * v ? null : v));

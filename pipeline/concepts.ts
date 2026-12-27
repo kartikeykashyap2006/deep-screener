@@ -7,12 +7,13 @@
 //   partial: use the largest of these when it is well above what the rest gave
 //   parts: add these groups up, and use that where no exact label is there and it beats the rest
 //   any:  like sum, but missing groups count as zero
-import { OWN_CAPEX_TAG } from "./capex.ts";
+import { OWN_CAPEX_TAG, OWN_SALES_TAG } from "./ownlabels.ts";
 export type Unit = "usd" | "perShare" | "shares";
 export type Item = { exact?: string[]; tags?: string[]; max?: string[]; sum?: string[][]; any?: string[][]; parts?: string[][]; partial?: string[]; unit?: Unit; average?: boolean };
 
 export const FLOWS: Record<string, Item> = {
   revenue: {
+    exact: [OWN_SALES_TAG],
     max: [
       "Revenues", "RegulatedAndUnregulatedOperatingRevenue", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax",
       "SalesRevenueGoodsNet", "SalesRevenueServicesNet", "RevenuesNetOfInterestExpense", "RealEstateRevenueNet", "OperatingLeasesIncomeStatementLeaseRevenue", "OperatingLeaseLeaseIncome",
@@ -93,9 +94,21 @@ export const BALANCES: Record<string, Item> = {
   deferredRevenue: { tags: ["ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent"] },
   shortDebt: { tags: ["DebtCurrent"], any: [["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"], ["ShortTermBorrowings", "NotesAndLoansPayable", "CommercialPaper", "OtherShortTermBorrowings", "NotesPayableCurrent", "ConvertibleNotesPayableCurrent", "ConvertibleDebtCurrent", "LineOfCreditFacilityFairValueOfAmountOutstanding", "LinesOfCreditCurrent", "LoansPayableCurrent"]] },
   currentLiabilities: { tags: ["LiabilitiesCurrent"] },
-  longDebt: { tags: ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesPayable", "SeniorLongTermNotes", "ConvertibleLongTermNotesPayable", "ConvertibleDebtNoncurrent", "LongTermNotesAndLoans", "LongTermLoansPayable", "LongTermLoansFromBank", "OtherLongTermDebtNoncurrent", "OtherLoansPayableLongTerm"] },
-  reportedDebt: { tags: ["DebtLongtermAndShorttermCombinedAmount", "LongTermDebt", "DebtAndCapitalLeaseObligations", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities", "DebtInstrumentCarryingAmount", "SeniorNotes", "NotesPayable", "ConvertibleNotesPayable", "LongTermLineOfCredit", "LineOfCredit", "LoansPayable", "SecuredDebt", "UnsecuredDebt", "UnsecuredLongTermDebt", "SecuredLongTermDebt"] },
-  allLongDebt: { tags: ["LongTermDebt"] },
+  longDebt: { tags: ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesAndLoans"] },
+  // Totals under other names. The first includes short-term debt, the second only the part of long-term debt due soon.
+  allDebt: { tags: ["DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations"] },
+  dueSoon: { tags: ["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"] },
+  mostDebt: { tags: ["LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"] },
+  // Kinds of debt, for companies that list each one and no total. Property companies do this a lot.
+  bonds: { max: ["UnsecuredDebt", "SeniorNotes", "SeniorLongTermNotes", "UnsecuredLongTermDebt"] },
+  secured: { max: ["SecuredDebt", "SecuredLongTermDebt"] },
+  longLoans: { max: ["LongTermNotesPayable", "LongTermLoansPayable", "LongTermLoansFromBank", "OtherLoansPayableLongTerm"] },
+  loans: { max: ["LoansPayable", "NotesPayable"] },
+  convertibles: { max: ["ConvertibleDebtNoncurrent", "ConvertibleNotesPayable", "ConvertibleLongTermNotesPayable", "ConvertibleDebt"] },
+  longLine: { tags: ["LongTermLineOfCredit"] },
+  creditLine: { tags: ["LineOfCredit"] },
+  otherDebt: { tags: ["OtherLongTermDebtNoncurrent"] },
+  statedDebt: { tags: ["DebtInstrumentCarryingAmount"] },
   reportedLiabilities: { tags: ["Liabilities"] },
   liabilitiesAndEquity: { tags: ["LiabilitiesAndStockholdersEquity"] },
   retainedEarnings: { tags: ["RetainedEarningsAccumulatedDeficit"] },
