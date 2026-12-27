@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import type { Company, Table, Value } from "../shared/types.ts";
 import { fillFromClasses } from "./classes.ts";
+import { aboutOf } from "./about.ts";
+import { partShares, partsOf } from "./segments.ts";
 import { mergeFacts, parseInstance, sumClasses, type ClassFact } from "./instance.ts";
 import { computeMetrics, ODD_VALUE, type Bar, type Output } from "./metrics.ts";
 import { ownSplits } from "./ifrs.ts";
@@ -170,9 +172,18 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   if (sector !== "Financials" && sector !== "Real Estate") for (const t of [annual, quarterly, ttm]) { delete t.rows.netInterestIncome; delete t.rows.nonInterestIncome; }
   // The stock page and the screener must agree on debt and profit, also where they had to be worked out.
   for (const [k, value] of Object.entries(out.worked ?? {})) if (value !== null) (ttm.rows[k] ??= [null])[0] ??= value;
+  company.parts = partsOf(c.cik, annual, company.currency ?? "USD");
+  Object.assign(out.values, partShares(company.parts));
+  company.about = aboutOf(c.cik, c.name, c.symbol, out.values.revenue ?? null);
+  const staff = company.about?.staff ?? null, sales = out.values.revenue ?? null;
+  Object.assign(out.values, { staff, salesPerStaff: staff && staff >= 10 && sales ? sales / staff : null });
   company.latest = Object.fromEntries((["revenueGrowth", "epsGrowth", "roe", "roa", "roic"] as const).map((k) => [k, out.values[k] ?? null]));
   // The page says so when the market value had to be left out.
   if (built.rebased !== undefined) (company.notes ??= []).push("The company restated last year's sales, usually after selling or splitting off a business. Older quarters and the last 12 months can still include the part that left, so sales growth compares this year so far with the same months a year earlier.");
+  else if (["revenue", "netIncome"].some((k) => {
+    const four = quarterly.ends.at(-1) === ttm.ends[0] ? quarterly.rows[k]?.slice(-4) : undefined, year = ttm.rows[k]?.[0], size = Math.abs(ttm.rows.revenue?.[0] ?? 0);
+    return four?.length === 4 && year != null && four.every((v) => v !== null) && Math.abs(four.reduce<number>((x, v) => x + v!, 0) - year) > Math.max(0.05 * size, 0.1 * Math.abs(year));
+  })) (company.notes ??= []).push("The last four quarters don't add up to the 12-month figures, because the company restated earlier periods, for example after a merger. Compare the two with care.");
   if (out.notes.includes(ODD_VALUE)) (company.notes ??= []).push("The share count and the price don't fit together, so market value and the ratios built on it are left out.");
   return { ...out, company, latest: [annual.ends.at(-1), quarterly.ends.at(-1), ttm.ends[0]].filter(Boolean).sort().at(-1) ?? "" };
 }

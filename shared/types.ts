@@ -12,7 +12,15 @@ export type Company = {
   notes?: string[];
   /** The screener's own figures for the last 12 months, so that no page disagrees with it. */
   latest?: Partial<Record<"revenueGrowth" | "epsGrowth" | "roe" | "roa" | "roic", Value>>;
+  /** Where the sales come from, out of the yearly reports. */
+  parts?: PartsBy;
+  about?: About;
 };
+/** What the company does, in a sentence or two of its own latest yearly report, and how many people it employs. */
+export type About = { text?: string; staff?: number; form: string; filed: string; accn: string };
+/** One way of splitting the sales. `rest` is what the listed parts leave over, such as sales between the company's own businesses. */
+export type Parts = { ends: string[]; rows: { name: string; values: Value[]; profit?: Value[] }[]; rest?: Value[] };
+export type PartsBy = Partial<Record<"product" | "business" | "region", Parts>>;
 export type IndexEntry = { symbol: string; name: string; aliases: string[]; industry: string; years: number; sector?: string; country?: string; kind?: "stock" | "etf" };
 export type Quote = { source: "Finnhub" | "Yahoo"; price: number; previousClose: number; time: number; checkedAt: number; backup?: string };
 export type Market = { dayHigh: Value; dayLow: Value; yearHigh: Value; yearLow: Value; volume: Value; open: Value };

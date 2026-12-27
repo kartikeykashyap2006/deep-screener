@@ -58,7 +58,9 @@ export function inDollars(c: Company): Company {
     ...t, rows: Object.fromEntries(Object.entries(t.rows).map(([k, row]) => [k, row.map((v) =>
       SHARES.has(k) ? times(v, adr ? 1 / adr : null) : times(v, PER_SHARE.has(k) ? times(rate, adr) : rate))])),
   });
-  return { ...c, currency: undefined, usdRate: undefined, adrRatio: undefined, shares: times(c.shares, adr ? 1 / adr : null), annual: table(c.annual), quarterly: table(c.quarterly), ttm: table(c.ttm) };
+  const money = (row: Value[]) => row.map((v) => times(v, rate));
+  const parts = c.parts && Object.fromEntries(Object.entries(c.parts).map(([k, p]) => [k, { ends: p.ends, rows: p.rows.map((r) => ({ name: r.name, values: money(r.values), ...(r.profit && { profit: money(r.profit) }) })), ...(p.rest && { rest: money(p.rest) }) }]));
+  return { ...c, ...(parts && { parts }), currency: undefined, usdRate: undefined, adrRatio: undefined, shares: times(c.shares, adr ? 1 / adr : null), annual: table(c.annual), quarterly: table(c.quarterly), ttm: table(c.ttm) };
 }
 
 /** No debt lines and no interest means no debt. Some interest, or a large company deep in liabilities (Paccar), means we don't know. Same rule as the screener. */

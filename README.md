@@ -14,8 +14,9 @@ Most screeners show what a company looks like today. This one also shows whether
 
 ## What it does
 
-- **Screener:** about 5,200 companies and 100 measures, year-by-year track record filters, ready-made and saved screens, custom columns, CSV export, and links that reopen the same screen
+- **Screener:** about 5,200 companies and 108 measures, year-by-year track record filters, ready-made and saved screens, custom columns, CSV export, and links that reopen the same screen
 - **Company pages:** live price, charts from one day to full history, income statement, balance sheet, cash flow and ratios, valuation against the company's own past, dividends, financial health checks, insider trades, SEC filings and news
+- **What it does and where the sales come from:** each company in its own words, number of employees, and sales by product, business and region with profit and growth
 - **Charts:** candles, volume, averages and comparisons. Press and drag to measure the change between any two dates.
 - **ETFs:** about 5,900 funds, most with holdings, breakdowns and overlap between funds
 - **Also:** compare, watchlists with holdings and price alerts, heat map, earnings calendar, and a plain-language guide to every number
@@ -46,6 +47,7 @@ The hard part is the pipeline. Companies label the same figure differently and c
 - works out quarters that are only reported as year-to-date, including the fourth, which is never reported alone
 - puts per-share figures on today's share basis after stock splits
 - reads recent reports directly when the SEC's combined file is missing them, as it is for most foreign half-year reports
+- splits sales by product, business and region from each yearly report, keeping only lines that add up to the total, and follows a line through name changes
 - links companies that changed legal entity to their earlier history
 - takes a year, its quarters and the last 12 months from the same filed line, so that they add up
 - shows the same figure on a company page as in the screener table, checked for all companies

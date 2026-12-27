@@ -9,6 +9,7 @@ import { valueOf } from "./screenerData.ts";
 import { today as figuresNow, type Multiple } from "./stock/calc.ts";
 import { yearly } from "./stock/checks.ts";
 import { Growth, Holders, Note, Peers, Record10, SmallCharts, StandOut } from "./stock/Sections.tsx";
+import { AboutCompany, SalesParts } from "./stock/Parts.tsx";
 import { ForeignNote, helpFor, useBasics, usualOf, useSector, useUsual } from "./stock/shared.tsx";
 import { Term } from "./ui.tsx";
 
@@ -22,8 +23,8 @@ export function Overview({ company, price }: { company: Company; price?: number 
   const risk = useMemo(() => screened ?? (five && market ? beta(five.points, market.points) : null), [screened, five, market]);
   const table = useMemo(() => yearly(c), [c]);
   const now = useMemo(() => figuresNow(c, price, dividends?.paid12 ?? null), [c, price, dividends]);
-  // The stand-out rules don't need to follow every tick, so they use the price to the nearest percent.
-  const step = price ? Number(price.toPrecision(2)) : undefined;
+  // The stand-out rules don't need to follow every tick, so they use a slightly rounded price.
+  const step = price ? Number(price.toPrecision(4)) : undefined;
   const context = useMemo(() => ({ company: c, now: figuresNow(c, step, dividends?.paid12 ?? null), dividends, usual }), [c, step, dividends, usual]);
 
   const t = (k: string) => c.ttm.rows[k]?.[0] ?? null, m = day?.market;
@@ -67,8 +68,10 @@ export function Overview({ company, price }: { company: Company; price?: number 
         <section aria-label="Price chart"><StockChart symbol={company.symbol} name={company.name} /></section>
         <section className="stats stk-keys" aria-label="Key numbers">{stats(left)}{stats(right)}</section>
       </div>
+      <AboutCompany company={company} revenue={t("revenue")} income={t("netIncome")} />
       <Record10 c={c} />
       <StandOut symbol={company.symbol} context={context} />
+      <SalesParts c={c} />
       <SmallCharts c={c} />
       <Growth c={c} points={chart?.points} />
       <Peers data={sector.data} row={sector.row} />
