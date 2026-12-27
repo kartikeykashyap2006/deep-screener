@@ -156,3 +156,15 @@ test("every metric and series id is unique", () => {
   assert.equal(new Set(METRICS.map((m) => m.id)).size, METRICS.length);
   assert.equal(new Set(SERIES.map((s) => s.id)).size, SERIES.length);
 });
+
+test("dividend years cope with a slipped date and gaps in old lists, but not with real cuts", () => {
+  const pay = (year: number, ...amounts: number[]) => amounts.map((amount, i) => ({ date: `${year}-${String(i * 2 + 1).padStart(2, "0")}-10`, amount }));
+  const at = (list: ReturnType<typeof pay>, first: number, today: string) => dividendYears(list, `${first}-01`, today).map((v) => Number(v.toFixed(2)));
+  assert.deepEqual(at([...pay(2001, 1, 1, 1, 1), ...pay(2002, 1.1, 1.1, 1.1, 1.1, 1.1), ...pay(2003, 1.2, 1.2, 1.2, 1.2)], 2001, "2004-05-01"), [4.8, 4.4, 4]);
+  assert.deepEqual(at([...pay(1969, 1, 1, 1, 1), ...pay(1970, 1.1, 1.1, 1.1), ...pay(1971, 1.2, 1.2, 1.2, 1.2)], 1969, "1972-05-01"), [4.8, 4.4, 4]);
+  // A small top-up in June is part of the year's total.
+  assert.deepEqual(at([...pay(2000, 1, 1, 1, 1), ...pay(2001, 1, 1, 0.05, 1.1, 1.1), ...pay(2002, 1.1, 1.1, 1.1, 1.1)], 2000, "2003-05-01"), [4.4, 4.25, 4]);
+  const old = [...pay(1982, 2, 2, 2, 2), ...pay(1983, 1, 2.1, 2.1, 2.1)];
+  assert.equal(regularDividends(old)[4].amount, 2); assert.equal(regularDividends(old.map((d) => ({ ...d, date: d.date.replace("198", "201") })))[4].amount, 1);
+  assert.deepEqual(at([...pay(2008, 1, 1, 1, 1), ...pay(2009, 1, 1, 1), ...pay(2010, 1, 1, 1, 1)], 2008, "2011-05-01"), [4, 3, 4]);
+});

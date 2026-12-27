@@ -1,4 +1,5 @@
 // Everything about one company: statements, metrics and labels, from the raw downloads.
+import { OWN_CAPEX } from "./capex.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import type { Company, Table, Value } from "../shared/types.ts";
@@ -38,6 +39,12 @@ export function fixSlips(t: Table) {
   });
 }
 
+/** No capital spending at all, two years from $50 million or more of it: the line had another name that year. */
+export function dropFalseZeros(annual: Table) {
+  const { capex, freeCashFlow } = annual.rows;
+  capex?.forEach((v, i) => { if (v === 0 && capex.slice(Math.max(0, i - 2), i + 3).some((n) => (n ?? 0) > 5e7)) { capex[i] = null; if (freeCashFlow) freeCashFlow[i] = null; } });
+}
+
 const isBank = (sic: string) => /^(602|603|6199|6211)/.test(sic);
 const round = (v: Value) => (v === null || !Number.isFinite(v) ? null : Math.abs(v) >= 1000 ? Math.round(v) : Math.round(v * 1e4) / 1e4);
 
@@ -65,7 +72,7 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   for (const r of existsSync(reports) ? JSON.parse(readFileSync(reports, "utf8")) : []) {
     const xml = `${RAW}/reports/${r.accn}.xml.gz`;
     if (!existsSync(xml)) continue;
-    const { facts: extra, classShares, classFacts: perClass } = parseInstance(gunzipSync(readFileSync(xml)).toString(), r, c.name);
+    const { facts: extra, classShares, classFacts: perClass } = parseInstance(gunzipSync(readFileSync(xml)).toString(), r, c.name, OWN_CAPEX[c.symbol]);
     mergeFacts(facts, extra);
     // An old report's classes say nothing about today when a newer cover gives one count.
     const newest = (list: { end: string }[]) => list.map((f) => f.end).sort().at(-1) ?? "";
@@ -77,6 +84,8 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   const submissionFile = `${RAW}/submissions/${c.cik}.json.gz`, submission = existsSync(submissionFile) ? readGz(submissionFile) : null;
   const form = (c.form ?? submission?.filings?.recent?.form?.find((f: string) => ["10-K", "20-F", "40-F"].includes(f)) ?? "10-K") as NonNullable<Company["form"]>;
   const prices = readPrices(RAW, c.symbol), bank = isBank(c.sic);
+  // Oil, gas, mining, pipelines and power. Mastercard once labelled its sales before rebates as well.
+  const hedges = /^(10|12|13|29|46|49)/.test(c.sic) || c.symbol === "MA";
 
   // The classes on the cover added together beat a count from the statements, unless some are clearly missing.
   const pickShares = (counted: Value): Value => (classes === null || (counted !== null && c.symbol !== "BRK-B" && c.symbol !== "BH-A" && classes < counted * 0.9 && classes > counted * 0.02) ? counted : classes);
@@ -84,7 +93,7 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   const splits = c.cik in RECEIPTS && facts["us-gaap"] ? ownSplits(facts["us-gaap"], prices.splits) : prices.splits;
   let built: Built | null = null;
   const home = () => {
-    const s = facts["us-gaap"] && buildStatements(facts["us-gaap"], splits, bank);
+    const s = facts["us-gaap"] && buildStatements(facts["us-gaap"], splits, bank, hedges);
     // Reports in another currency give rows with nothing in them.
     if (!s || !s.annual.labels.length || !["netIncome", "totalAssets", "revenue"].some((k) => s.ttm.rows[k][0] !== null || s.annual.rows[k].some((v) => v !== null))) return null;
     const last = (k: string) => s.ttm.rows[k]?.[0] ?? null, per = last("epsDiluted"), profit = last("netIncome");
@@ -111,6 +120,7 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   built.shares = sane(built.shares);
   for (const t of [annual, quarterly, ttm]) for (const k of ["sharesDiluted", "sharesBasic"]) if (t.rows[k]) t.rows[k] = t.rows[k].map(sane);
   for (const t of [annual, quarterly, ttm]) fixSlips(t);
+  dropFalseZeros(annual);
   // The same EPS in pence one year and pounds the next, or a thousand times too big.
   for (const k of ["epsDiluted", "epsBasic"]) if (annual.rows[k]) {
     const per = annual.rows[k].map((e, i) => { const n = annual.rows.netIncome?.[i]; return e && n && n / e > 0 ? n / e : null; }), middle = per.filter((v) => v !== null).sort((a, b) => a - b);

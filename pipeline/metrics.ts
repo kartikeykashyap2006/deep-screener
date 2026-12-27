@@ -129,7 +129,9 @@ export function regularDividends(all: Dividend[]): Dividend[] {
     const years = [...new Set(paid.filter((d, i) => special[i] && d.date.slice(5, 7) === month).map((d) => Number(d.date.slice(0, 4))))];
     return years.length >= 3 && years.length / (years.at(-1)! - years[0] + 1) > 0.6;
   };
-  return paid.filter((d, i) => !special[i] || everyYear(d.date.slice(5, 7)));
+  // In old lists a single payment is sometimes a half or a tenth of the ones around it: a slip in adjusting for splits.
+  const slip = (d: Dividend, i: number) => d.date < "2000" && paid[i - 1] && paid[i + 1]?.amount >= paid[i - 1].amount && d.amount < 0.6 * paid[i - 1].amount;
+  return paid.map((d, i) => (slip(d, i) ? { ...d, amount: paid[i - 1].amount } : d)).filter((d, i) => !special[i] || everyYear(d.date.slice(5, 7)));
 }
 
 /** Dividends per calendar year, newest full year first, back to the first year of prices. */
@@ -140,10 +142,12 @@ export function dividendYears(regular: Dividend[], firstPrice: string, today: st
   const usual = [1, 2, 4, 12];
   return lists.map((list, i) => {
     const total = list.reduce((a, b) => a + b, 0), n = list.length;
-    // A payment slipping past New Year gives 3 one year and 5 the next. Put both on the usual count.
+    // A payment slipping past New Year gives 3 one year and 5 the next, or 5 with 4 on both sides. Put them on
+    // the usual count. Lists from before 2000 also miss a payment here and there.
+    const near = [lists[i - 1], lists[i + 1]].filter((x) => x?.length), alike = Math.max(...list) < 1.5 * Math.min(...list);
     for (const u of usual) {
       if (Math.abs(n - u) !== 1 || u < 4) continue;
-      if ([lists[i - 1], lists[i + 1]].some((x) => x && x.length === 2 * u - n)) return (total / n) * u;
+      if (near.some((x) => x.length === 2 * u - n) || (near.length === 2 && alike && near.every((x) => (n > u ? x.length === u : last - i < 2000 && x.length >= u)))) return (total / n) * u;
     }
     return total;
   });
@@ -295,6 +299,8 @@ export function computeMetrics(x: Input): Output {
     const end = x.annual.ends.at(-1), recent = end !== undefined && days(end, latest) < 400;
     const yearly = (k: string): Value => (recent ? x.annual.rows[k]?.at(-1) ?? null : null);
     const guess = debtFrom((k) => t(k) ?? (k === "interestExpense" ? yearly(k) : null)), quarter = lastDebt();
+    // T-Mobile gives only the part due soon in quarterly reports. Far below the year's total means the rest is missing.
+    if (known(guess) && guess > 0 && !known(t("longDebt")) && (yearly("longDebt") ?? 0) > 0 && guess < 0.6 * (yearly("totalDebt") ?? 0)) return quarter ?? yearly("totalDebt");
     if (guess !== 0) return guess ?? quarter ?? yearly("totalDebt");
     return (yearly("totalDebt") ?? 0) > 0 ? quarter ?? yearly("totalDebt") : 0;
   };
@@ -383,7 +389,9 @@ export function computeMetrics(x: Input): Output {
     v.dividendPerShare = active ? lastYear : null;
     v.dividendYield = active ? divide(lastYear, price) : null;
     v.payoutRatio = active ? divide(lastYear, epsUsd) : null;
-    paidByYear = dividendYears(regular, x.monthly[0].date, x.today);
+    // The dividend list can go back further than the prices. Its first year may be incomplete.
+    const firstPaid = regular[0]?.date ?? "", since = firstPaid && firstPaid < x.monthly[0].date ? `${firstPaid.slice(0, 4)}-02` : x.monthly[0].date;
+    paidByYear = dividendYears(regular, since, x.today);
     v.dividendYearsPaid = active ? streak(paidByYear, (n) => n > 0) ?? 0 : 0;
     // Old amounts are rounded after splits, so ignore changes too small to be real.
     const raised = (n: number, was: Value) => known(was) && was > 0 && n > was * 1.002;

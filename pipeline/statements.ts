@@ -203,6 +203,10 @@ function resolve(item: Item, read: (tag: string) => Series): Series {
   if (item.tags) options.push(...item.tags.map(read));
   if (item.sum) options.push(zip(item.sum.map((g) => zip(g.map(read), first)), total));
   if (item.any) options.push(zip(item.any.map((g) => zip(g.map(read), first)), partial));
+  if (item.parts) {
+    const whole = zip((item.exact ?? []).map(read), first), sum = zip(item.parts.map((g) => zip(g.map(read), first)), partial);
+    return zip([whole, zip([zip(options, first), sum], largest)], first);
+  }
   const main = zip(options, first);
   if (!item.partial) return main;
   // One choice for the whole company, from its latest year, so that periods can be compared and added.
@@ -292,6 +296,8 @@ function derive(rows: Record<string, Value[]>, isBank: boolean) {
     if (r("totalAssets") === null) rows.totalAssets[i] = r("liabilitiesAndEquity"); // the two sides always match
     rows.totalLiabilities[i] = r("reportedLiabilities") ?? minus(r("liabilitiesAndEquity") ?? r("totalAssets"), r("equityWithMinority"));
     if (r("longDebt") === null && r("reportedDebt") !== null) rows.longDebt[i] = Math.max(0, r("reportedDebt")! - (r("shortDebt") ?? 0));
+    // Public Storage files 0 for one kind of note, next to its real total.
+    if (r("allLongDebt") !== null && r("longDebt") !== null && r("allLongDebt")! > 2 * (r("longDebt")! + (r("shortDebt") ?? 0)) && r("allLongDebt")! <= (r("totalLiabilities") ?? 0)) rows.longDebt[i] = r("allLongDebt")! - (r("shortDebt") ?? 0);
     // Short-term debt alone would badly understate the total, so leave it blank.
     rows.totalDebt[i] = r("longDebt") === null ? null : r("longDebt")! + (r("shortDebt") ?? 0);
     // Debt is part of what a company owes, so a larger figure (often a face value or a credit limit) is wrong.
@@ -299,10 +305,18 @@ function derive(rows: Record<string, Value[]>, isBank: boolean) {
     rows.cashAndInvestments[i] = r("cash") === null ? null : r("cash")! + (r("shortInvestments") ?? 0);
     rows.netCash[i] = minus(rows.cashAndInvestments[i], rows.totalDebt[i]);
   });
-  for (const k of ["reportedDebt", "reportedLiabilities", "liabilitiesAndEquity", "equityWithMinority", "minority"]) delete rows[k];
+  for (const k of ["reportedDebt", "allLongDebt", "reportedLiabilities", "liabilitiesAndEquity", "equityWithMinority", "minority"]) delete rows[k];
 }
 
-export function buildStatements(facts: Facts, splits: Split[], isBank = false) {
+/**
+ * Producers and utilities book hedging losses in their total sales, so the total can be below what customers paid.
+ * Elsewhere a smaller "Revenues" is usually just a part, which is why the largest label normally wins.
+ */
+function officialTotal(sales: Series, read: (tag: string) => Series): Series {
+  return zip([sales, zip([read("Revenues"), read("RegulatedAndUnregulatedOperatingRevenue")], first)], ([all, total]) => (all !== null && total !== null && total < all && total > 0.4 * all ? total : all));
+}
+
+export function buildStatements(facts: Facts, splits: Split[], isBank = false, hedges = false) {
   const years = findYears(facts);
   if (!years.length) return null;
   const all: Record<string, Series> = {};
@@ -310,6 +324,7 @@ export function buildStatements(facts: Facts, splits: Split[], isBank = false) {
   for (const [name, item] of Object.entries(FLOWS)) {
     all[name] = resolve(item, (tag) => flowSeries(readTag(facts, tag, item, splits), years, !!item.average, asRestated));
   }
+  if (hedges) all.revenue = officialTotal(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   all.revenue = withoutExcise(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   for (const [shares, eps] of [["sharesBasic", "epsBasic"], ["sharesDiluted", "epsDiluted"]]) fixUnits(all[shares], all[eps], all.netIncome);
   for (const [name, item] of Object.entries(FLOWS)) {

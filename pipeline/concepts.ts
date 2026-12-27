@@ -5,9 +5,11 @@
 //   max:  use the largest (a total such as Revenues is never smaller than its parts)
 //   sum:  if nothing above matched, add these groups together (all must be present)
 //   partial: use the largest of these when it is well above what the rest gave
+//   parts: add these groups up, and use that where no exact label is there and it beats the rest
 //   any:  like sum, but missing groups count as zero
+import { OWN_CAPEX_TAG } from "./capex.ts";
 export type Unit = "usd" | "perShare" | "shares";
-export type Item = { exact?: string[]; tags?: string[]; max?: string[]; sum?: string[][]; any?: string[][]; partial?: string[]; unit?: Unit; average?: boolean };
+export type Item = { exact?: string[]; tags?: string[]; max?: string[]; sum?: string[][]; any?: string[][]; parts?: string[][]; partial?: string[]; unit?: Unit; average?: boolean };
 
 export const FLOWS: Record<string, Item> = {
   revenue: {
@@ -57,10 +59,17 @@ export const FLOWS: Record<string, Item> = {
   },
   stockComp: { tags: ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"] },
   capex: {
+    exact: [OWN_CAPEX_TAG, "PaymentsToAcquirePropertyPlantAndEquipment"],
     tags: [
-      "PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets", "PaymentsForCapitalImprovements",
+      "PaymentsToAcquireProductiveAssets", "PaymentsForCapitalImprovements",
       "PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToAcquireOilAndGasPropertyAndEquipment", "PaymentsToExploreAndDevelopOilAndGasProperties",
       "PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets", "PaymentsToAcquireAndDevelopRealEstate", "PaymentsToDevelopRealEstateAssets", "PaymentsToAcquireOtherProductiveAssets", "PaymentsForProceedsFromProductiveAssets", "PaymentsToAcquireMachineryAndEquipment", "PaymentsForConstructionInProcess", "PaymentsToAcquireProductiveAssetsNet", "PaymentsToAcquireBuildings",
+      "PaymentsToAcquireWaterAndWasteWaterSystems", "PaymentsForFlightEquipment",
+    ],
+    // Oil producers, airlines and utilities split it by kind.
+    parts: [
+      ["PaymentsToAcquireOilAndGasPropertyAndEquipment", "PaymentsToExploreAndDevelopOilAndGasProperties"], ["PaymentsForFlightEquipment"], ["PaymentsForConstructionInProcess"],
+      ["PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToAcquireMachineryAndEquipment"], ["PaymentsToAcquireOtherProductiveAssets"], ["PaymentsForCapitalImprovements"], ["PaymentsToAcquireBuildings"],
     ],
   },
   acquisitions: { tags: ["PaymentsToAcquireBusinessesNetOfCashAcquired", "PaymentsToAcquireBusinessesAndInterestInAffiliates"] },
@@ -86,6 +95,7 @@ export const BALANCES: Record<string, Item> = {
   currentLiabilities: { tags: ["LiabilitiesCurrent"] },
   longDebt: { tags: ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesPayable", "SeniorLongTermNotes", "ConvertibleLongTermNotesPayable", "ConvertibleDebtNoncurrent", "LongTermNotesAndLoans", "LongTermLoansPayable", "LongTermLoansFromBank", "OtherLongTermDebtNoncurrent", "OtherLoansPayableLongTerm"] },
   reportedDebt: { tags: ["DebtLongtermAndShorttermCombinedAmount", "LongTermDebt", "DebtAndCapitalLeaseObligations", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities", "DebtInstrumentCarryingAmount", "SeniorNotes", "NotesPayable", "ConvertibleNotesPayable", "LongTermLineOfCredit", "LineOfCredit", "LoansPayable", "SecuredDebt", "UnsecuredDebt", "UnsecuredLongTermDebt", "SecuredLongTermDebt"] },
+  allLongDebt: { tags: ["LongTermDebt"] },
   reportedLiabilities: { tags: ["Liabilities"] },
   liabilitiesAndEquity: { tags: ["LiabilitiesAndStockholdersEquity"] },
   retainedEarnings: { tags: ["RetainedEarningsAccumulatedDeficit"] },

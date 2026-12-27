@@ -1,7 +1,7 @@
 import { fixScales } from "../pipeline/scales.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fixSlips } from "../pipeline/company.ts";
+import { dropFalseZeros, fixSlips } from "../pipeline/company.ts";
 import { parseInstance } from "../pipeline/instance.ts";
 import { tidyName } from "../pipeline/names.ts";
 import { buildStatements, type Fact, type Facts } from "../pipeline/statements.ts";
@@ -41,6 +41,10 @@ test("a fourth quarter comes from the nine months as first reported, not as rest
   const out = buildStatements({ ...facts, Revenues: sold(flows(10)) }, [])!;
   assert.equal(out.ttm.rows.revenue[0], 1400 - 200 + 600); assert.equal(out.quarterly.rows.revenue[0], 100); assert.equal(out.rebased, 5);
   assert.equal(buildStatements(facts, [])!.rebased, undefined);
+});
+test("a producer's total sales can be below its customer sales; elsewhere the larger label wins", () => {
+  const more = { ...facts, RevenueFromContractWithCustomerExcludingAssessedTax: usd(flows(14)) };
+  assert.equal(buildStatements(more, [], false, true)!.annual.rows.revenue[1], 1400); assert.equal(buildStatements(more, [])!.annual.rows.revenue[1], 1960);
 });
 test("a full-year amount dated as the last quarter is ignored", () => {
   const out = buildStatements({ ...facts, NetIncomeLoss: usd([...flows(1), fact("2025-10-01", "2025-12-31", 140, "10-K", "2026-02-01")]) }, [])!;
@@ -89,4 +93,18 @@ test("a report filed a thousand times too big is put back in step with the other
 test("sales filed as zero beside real costs become unknown, and a stray minus sign goes", () => {
   const t = { labels: [], ends: [], rows: { revenue: [115e6, -127e6, 143e6, 0, 5e6, 0], costOfRevenue: [null, null, null, 90e6, null, null] } };
   fixSlips(t); assert.deepEqual(t.rows.revenue, [115e6, 127e6, 143e6, null, 5e6, 0]);
+});
+
+test("spending split by kind is added up, unless the total is there", () => {
+  const split = { ...facts, PaymentsToAcquireOtherPropertyPlantAndEquipment: usd(flows(1)), PaymentsToAcquireOilAndGasPropertyAndEquipment: usd(flows(5)) };
+  delete (split as Record<string, unknown>).PaymentsToAcquirePropertyPlantAndEquipment;
+  const plain = buildStatements({ ...facts, PaymentsToAcquirePropertyPlantAndEquipment: usd(flows(1)) }, [])!.annual.rows.capex[1]!;
+  assert.equal(buildStatements(split, [])!.annual.rows.capex[1], 6 * plain);
+  assert.equal(buildStatements({ ...split, PaymentsToAcquirePropertyPlantAndEquipment: usd(flows(3)) }, [])!.annual.rows.capex[1], 3 * plain);
+});
+
+test("a zero between years of heavy spending is a missing line, not thrift", () => {
+  const t = { labels: [], ends: ["2019", "2020", "2021", "2022", "2023"], rows: { capex: [6e9, 0, 6e9, 1e6, 0], freeCashFlow: [1, 2, 3, 4, 5] } };
+  dropFalseZeros(t); assert.deepEqual([t.rows.capex, t.rows.freeCashFlow], [[6e9, null, 6e9, 1e6, null], [1, null, 3, 4, null]]);
+  const small = { labels: [], ends: ["2019", "2020"], rows: { capex: [2e6, 0] } }; dropFalseZeros(small); assert.deepEqual(small.rows.capex, [2e6, 0]);
 });

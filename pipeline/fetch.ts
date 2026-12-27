@@ -1,7 +1,9 @@
 // Downloads raw SEC filings data and split and price history for every company on the main US exchanges.
 // Files are cached in data/raw; anything newer than MAX_AGE_HOURS is reused.
+import { olderWeeks } from "../shared/older.ts";
 import { existsSync, mkdirSync, statSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { OWN_CAPEX } from "./capex.ts";
 import { PREDECESSORS } from "./predecessors.ts";
 import { saveReports } from "./reports.ts";
 import { mainTicker } from "./tickers.ts";
@@ -12,7 +14,7 @@ const contact = process.env.SEC_CONTACT;
 if (!contact) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
 const SEC = { "User-Agent": `Deep Screener ${contact}` };
 const RAW = "data/raw";
-for (const d of ["submissions", "facts", "monthly", "daily", "reports"]) mkdirSync(`${RAW}/${d}`, { recursive: true });
+for (const d of ["submissions", "facts", "monthly", "older", "daily", "reports"]) mkdirSync(`${RAW}/${d}`, { recursive: true });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -127,7 +129,7 @@ await Promise.all([
       const json = await getFacts(cik);
       if (!json) { failed.push(`${symbol}: no SEC facts`); return; }
       const submissions = await getJson(`${RAW}/submissions/${cik}.json.gz`, `https://data.sec.gov/submissions/CIK${id(cik)}.json`, SEC, secTurn);
-      if (submissions) for (const p of await saveReports(RAW, cik, submissions.filings.recent, json.facts ?? {}, reportGet)) failed.push(`${symbol}: ${p}`);
+      if (submissions) for (const p of await saveReports(RAW, cik, submissions.filings.recent, json.facts ?? {}, reportGet, symbol in OWN_CAPEX)) failed.push(`${symbol}: ${p}`);
       for (const old of PREDECESSORS[cik] ?? []) await getFacts(old);
     } catch (e) { failed.push(`${symbol}: ${(e as Error).message}`); }
     if (++done % 50 === 0) console.log(`facts ${done}/${chosen.length}`);
@@ -138,7 +140,9 @@ await Promise.all([
       let priced = 0;
       await pool(chosen, 4, async ({ symbol }) => {
         try {
-          await getJson(`${RAW}/${folder}/${symbol}.json.gz`, `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?${query}`, { "User-Agent": "Mozilla/5.0" }, yahooTurn);
+          const get = (to: string, q: string) => getJson(`${RAW}/${to}/${symbol}.json.gz`, `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?${q}`, { "User-Agent": "Mozilla/5.0" }, yahooTurn);
+          const r = (await get(folder, query))?.chart?.result?.[0], older = folder === "monthly" && r ? olderWeeks(r) : null;
+          if (older) await get("older", older);
         } catch (e) { failed.push(`${symbol} ${folder}: ${(e as Error).message}`); }
         if (++priced % 250 === 0) console.log(`${folder} ${priced}/${chosen.length}`);
       });

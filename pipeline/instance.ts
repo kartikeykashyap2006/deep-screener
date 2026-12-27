@@ -1,5 +1,6 @@
 // Reads the figures straight out of one SEC report (its XBRL "instance" file), in the same
 // shape as the SEC's combined company file. Used when that file is missing a recent report.
+import { OWN_CAPEX_TAG } from "./capex.ts";
 import { CLASS_TAGS } from "./classes.ts";
 import type { Fact, Facts } from "./statements.ts";
 
@@ -7,8 +8,9 @@ export type Report = { accn: string; form: string; filed: string };
 export type ClassShares = { member: string; end: string; val: number };
 export type ClassFact = Fact & { tag: string; member: string };
 
-/** `name`: the company's name, to tell its own figures from its partnership's where one report covers both. */
-export function parseInstance(xml: string, report: Report, name = ""): { facts: Record<string, Facts>; classShares: ClassShares[]; classFacts: ClassFact[] } {
+/** `name`: the company's name, to tell its own figures from its partnership's where one report covers both.
+ *  `capex`: the lines that add up to its capital spending, where it has its own names for them. */
+export function parseInstance(xml: string, report: Report, name = "", capex: string[] = []): { facts: Record<string, Facts>; classShares: ClassShares[]; classFacts: ClassFact[] } {
   const contexts = new Map<string, { start?: string; end: string; members: string[]; byEntity: boolean }>();
   for (const [, id, body] of xml.matchAll(/<(?:xbrli:)?context\s[^>]*?id="([^"]+)"[^>]*>([\s\S]*?)<\/(?:xbrli:)?context>/g)) {
     const get = (tag: string) => new RegExp(`<(?:xbrli:)?${tag}>\\s*(\\d{4}-\\d{2}-\\d{2})`).exec(body)?.[1];
@@ -39,6 +41,20 @@ export function parseInstance(xml: string, report: Report, name = ""): { facts: 
     const fact: Fact = { end, val, accn: report.accn, fy: null, fp: null, form: report.form, filed: report.filed };
     if (start) fact.start = start;
     ((facts[space][tag] ??= { units: {} }).units[unit] ??= []).push(fact);
+  }
+  // A period counts only when every line is there: part of the total would be worse than none.
+  const periods = new Map<string, { start: string; end: string; unit: string; parts: Map<string, number> }>();
+  if (capex.length) for (const [, tag, attrs, text] of xml.matchAll(/<\w[\w-]*:(\w+)\s([^>]*?)>\s*(-?[\d.]+(?:[eE][+-]?\d+)?)\s*<\//g)) {
+    const part = capex.find((names) => names.split("|").includes(tag));
+    if (!part) continue;
+    const context = contexts.get(/contextRef="([^"]+)"/.exec(attrs)?.[1] ?? ""), unit = units.get(/unitRef="([^"]+)"/.exec(attrs)?.[1] ?? "");
+    if (!context?.start || !unit || context.members.length) continue;
+    const key = `${context.start} ${context.end}`, p = periods.get(key) ?? { start: context.start, end: context.end, unit, parts: new Map() };
+    p.parts.set(part, Number(text)); periods.set(key, p);
+  }
+  for (const { start, end, unit, parts } of periods.values()) if (parts.size === capex.length) {
+    const val = [...parts.values()].reduce((a, b) => a + b, 0);
+    ((facts["us-gaap"][OWN_CAPEX_TAG] ??= { units: {} }).units[unit] ??= []).push({ start, end, val, accn: report.accn, fy: null, fp: null, form: report.form, filed: report.filed });
   }
   return { facts, classShares, classFacts };
 }

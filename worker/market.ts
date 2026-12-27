@@ -1,4 +1,5 @@
 // Live prices and price history. Finnhub is the main price source and Yahoo the backup.
+import { olderWeeks, withOlder } from "../shared/older.ts";
 import type { Candles, Chart, MiniQuote, Quote, Range } from "../shared/types.ts";
 import { cached, getJson, Plain } from "./http.ts";
 
@@ -16,6 +17,12 @@ const yahoo = (symbol: string, query: string) =>
       if (!r?.meta?.regularMarketPrice) throw new Plain("no price returned");
       return r;
     });
+
+/** Everything there is, by month. Old listings need a second request. The chart still works if that one fails. */
+async function allMonths(symbol: string, query: string) {
+  const r = await yahoo(symbol, query), older = olderWeeks(r);
+  return older ? withOlder(r, await yahoo(symbol, older).catch(() => null)) : r;
+}
 
 async function fromFinnhub(symbol: string, key?: string): Promise<Quote> {
   if (!key) throw new Plain("no key set");
@@ -51,6 +58,9 @@ export function toChart(range: Range, r: any): Chart {
     const c = q.close?.[i];
     if (c != null && t > (points.at(-1)?.[0] ?? -Infinity)) points.push([t, Math.round(c * 1e4) / 1e4]);
   });
+  // The last bar of the day stops just short of the closing auction. End on the price shown at the top of the page.
+  const last = points.at(-1);
+  if (last && (range === "1D" || range === "5D") && m.regularMarketPrice && Math.abs((m.regularMarketTime ?? 0) - last[0]) < 1800) last[1] = m.regularMarketPrice;
   const opened = (q.open ?? []).find((v: number | null) => v != null) ?? null;
   return {
     range, points, previousClose: range === "1D" ? m.chartPreviousClose ?? null : null,
@@ -63,7 +73,7 @@ export function toChart(range: Range, r: any): Chart {
 }
 
 export const chart = (symbol: string, range: Range) =>
-  cached(`c:${symbol}:${range}`, QUERY[range][1], async () => toChart(range, await yahoo(symbol, QUERY[range][0])));
+  cached(`c:${symbol}:${range}`, QUERY[range][1], async () => toChart(range, await (range === "MAX" ? allMonths : yahoo)(symbol, QUERY[range][0])));
 
 // ---- Open, high, low, close and volume
 const DAY = 86400;
@@ -99,7 +109,7 @@ export function toCandles(symbol: string, interval: Candles["interval"], r: any)
   return out;
 }
 export const candles = (symbol: string, interval: Candles["interval"], range: Range) =>
-  cached(`k:${symbol}:${interval}:${range}`, BARS[interval][1], async () => toCandles(symbol, interval, await yahoo(symbol, `interval=${interval}&${SPAN[range]}`)));
+  cached(`k:${symbol}:${interval}:${range}`, BARS[interval][1], async () => toCandles(symbol, interval, await (interval === "1mo" && range === "MAX" ? allMonths : yahoo)(symbol, `interval=${interval}&${SPAN[range]}`)));
 
 // ---- Many prices at once, each with a small line for the day
 export function toMini(s: any): MiniQuote | null {

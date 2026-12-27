@@ -1,6 +1,7 @@
 // Reads the saved Yahoo price files.
 import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
+import { withOlder } from "../shared/older.ts";
 import type { Bar, DayBar, Dividend } from "./metrics.ts";
 import type { Split } from "./statements.ts";
 
@@ -19,7 +20,7 @@ export function realSplits(chart: any): Split[] {
 export type Prices = { splits: Split[]; monthly: Bar[] | null; daily: DayBar[] | null; dividends: Dividend[] | null };
 export function readPrices(raw: string, symbol: string): Prices {
   const load = (folder: string) => { const f = `${raw}/${folder}/${symbol}.json.gz`; try { return existsSync(f) ? readGz(f) : null; } catch { return null; } };
-  const month = load("monthly"), day = load("daily"), m = month?.chart?.result?.[0], d = day?.chart?.result?.[0];
+  const month = load("monthly"), day = load("daily"), m = month?.chart?.result?.[0] && withOlder(month.chart.result[0], load("older")?.chart?.result?.[0]), d = day?.chart?.result?.[0];
   // Every US listing is quoted in dollars; anything else is the wrong share.
   const usable = (r: any) => r?.timestamp?.length && r.meta?.currency === "USD";
   const monthly: Bar[] | null = usable(m) ? m.timestamp.map((t: number, i: number) => ({ date: isoDay(t), close: m.indicators.quote[0].close[i] })).filter((b: Bar) => b.close > 0) : null;
