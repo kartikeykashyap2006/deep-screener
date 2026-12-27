@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+dist/
+# Private settings
+.env*
+!.env.example
+.dev.vars*
+!.dev.vars.example
+# Downloaded and generated data (rebuild with npm run data)
+data/
+.DS_Store

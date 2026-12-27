@@ -1,0 +1,6 @@
+# Copy to .dev.vars for local runs. Online, set the same three as secrets.
+APP_PASSWORD=choose-a-long-password
+# Optional: live prices, earnings dates, analyst opinions and more news. Free key from finnhub.io
+FINNHUB_KEY=
+# Filings and insider trades. The SEC asks automated tools to include a contact email.
+SEC_CONTACT=you@example.com
