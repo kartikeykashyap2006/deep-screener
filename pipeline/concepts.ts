@@ -1,0 +1,95 @@
+// Which SEC labels feed each line of the statements. Companies switch labels over the
+// years, so each line lists every label we accept, best first.
+//   exact: always the company's total when present, so it goes ahead of everything else
+//   tags: use the first label that has a value for the period
+//   max:  use the largest (a total such as Revenues is never smaller than its parts)
+//   sum:  if nothing above matched, add these groups together (all must be present)
+//   partial: use the largest of these when it is well above what the rest gave
+//   any:  like sum, but missing groups count as zero
+export type Unit = "usd" | "perShare" | "shares";
+export type Item = { exact?: string[]; tags?: string[]; max?: string[]; sum?: string[][]; any?: string[][]; partial?: string[]; unit?: Unit; average?: boolean };
+
+export const FLOWS: Record<string, Item> = {
+  revenue: {
+    max: [
+      "Revenues", "RegulatedAndUnregulatedOperatingRevenue", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax",
+      "SalesRevenueGoodsNet", "SalesRevenueServicesNet", "RevenuesNetOfInterestExpense", "RealEstateRevenueNet", "OperatingLeasesIncomeStatementLeaseRevenue", "OperatingLeaseLeaseIncome",
+      "RegulatedOperatingRevenue", "RegulatedOperatingRevenueWater", "RegulatedOperatingRevenueElectricNonNuclear", "RegulatedOperatingRevenueGas", "ElectricUtilityRevenue", "OilAndGasRevenue", "HealthCareOrganizationRevenue", "ContractsRevenue", "RoyaltyRevenue", "LicensesRevenue",
+    ],
+    // Funds, insurers and lenders without a total. Skipped when the labels above cover most of it.
+    partial: ["GrossInvestmentIncomeOperating", "PremiumsEarnedNet", "InterestAndDividendIncomeOperating", "InterestAndFeeIncomeLoansAndLeases"],
+  },
+  netInterestIncome: { tags: ["InterestIncomeExpenseNet"] },
+  nonInterestIncome: { tags: ["NoninterestIncome"] },
+  costOfRevenue: { tags: ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization", "CostOfServices"] },
+  grossProfit: { tags: ["GrossProfit"] },
+  rnd: { tags: ["ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"] },
+  sga: {
+    tags: ["SellingGeneralAndAdministrativeExpense"],
+    sum: [["SellingAndMarketingExpense", "MarketingExpense", "SellingExpense"], ["GeneralAndAdministrativeExpense"]],
+  },
+  provision: { tags: ["ProvisionForLoanLeaseAndOtherLosses", "ProvisionForLoanAndLeaseLosses", "ProvisionForCreditLosses", "FinancingReceivableCreditLossExpenseReversal", "CreditLossExpenseReversal"] },
+  nonInterestExpense: { tags: ["NoninterestExpense"] },
+  operatingIncome: { tags: ["OperatingIncomeLoss"] },
+  interestExpense: { tags: ["InterestExpense", "InterestExpenseNonoperating", "InterestAndDebtExpense", "InterestExpenseDebt", "InterestExpenseOperating", "InterestExpenseDebtExcludingAmortization"] },
+  interestIncome: { tags: ["InvestmentIncomeInterest", "InvestmentIncomeInterestAndDividend", "InterestIncomeOther", "InvestmentIncomeNonoperating"] },
+  pretaxIncome: {
+    tags: [
+      "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+      "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
+      "IncomeLossIncludingPortionAttributableToNoncontrollingInterestBeforeTax",
+      "IncomeLossFromContinuingOperationsBeforeIncomeTaxes",
+    ],
+    sum: [["IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic"], ["IncomeLossFromContinuingOperationsBeforeIncomeTaxesForeign"]],
+  },
+  incomeTax: { tags: ["IncomeTaxExpenseBenefit", "IncomeTaxExpenseBenefitContinuingOperations"] },
+  netIncome: { tags: ["NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "ProfitLoss"] },
+  epsBasic: { tags: ["EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted", "IncomeLossFromContinuingOperationsPerBasicShare", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasic"], unit: "perShare" },
+  epsDiluted: { tags: ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted", "IncomeLossFromContinuingOperationsPerDilutedShare", "EarningsPerShareBasic", "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasic"], unit: "perShare" },
+  sharesBasic: { tags: ["WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasicAndDiluted", "WeightedAverageLimitedPartnershipUnitsOutstanding"], unit: "shares", average: true },
+  sharesDiluted: { tags: ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageLimitedPartnershipUnitsOutstandingDiluted", "WeightedAverageLimitedPartnershipUnitsOutstanding"], unit: "shares", average: true },
+  dividendPerShare: { tags: ["CommonStockDividendsPerShareDeclared", "CommonStockDividendsPerShareCashPaid"], unit: "perShare" },
+
+  operatingCashFlow: { tags: ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"] },
+  depreciation: {
+    tags: ["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet", "DepreciationAndAmortization", "DepreciationAmortizationAndOther", "OtherDepreciationAndAmortization", "UtilitiesOperatingExpenseDepreciationAndAmortization", "CostOfGoodsAndServicesSoldDepreciationAndAmortization"],
+    any: [["Depreciation", "DepreciationNonproduction"], ["AmortizationOfIntangibleAssets", "AdjustmentForAmortization"]],
+  },
+  stockComp: { tags: ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"] },
+  capex: {
+    tags: [
+      "PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets", "PaymentsForCapitalImprovements",
+      "PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToAcquireOilAndGasPropertyAndEquipment", "PaymentsToExploreAndDevelopOilAndGasProperties",
+      "PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets", "PaymentsToAcquireAndDevelopRealEstate", "PaymentsToDevelopRealEstateAssets", "PaymentsToAcquireOtherProductiveAssets", "PaymentsForProceedsFromProductiveAssets", "PaymentsToAcquireMachineryAndEquipment", "PaymentsForConstructionInProcess", "PaymentsToAcquireProductiveAssetsNet", "PaymentsToAcquireBuildings",
+    ],
+  },
+  acquisitions: { tags: ["PaymentsToAcquireBusinessesNetOfCashAcquired", "PaymentsToAcquireBusinessesAndInterestInAffiliates"] },
+  investingCashFlow: { tags: ["NetCashProvidedByUsedInInvestingActivities", "NetCashProvidedByUsedInInvestingActivitiesContinuingOperations"] },
+  dividendsPaid: { tags: ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends", "PaymentsOfOrdinaryDividends", "PaymentsOfDividendsAndDividendEquivalentsOnCommonStockAndRestrictedStockUnits"] },
+  buybacks: { tags: ["PaymentsForRepurchaseOfCommonStock", "PaymentsForRepurchaseOfEquity", "TreasuryStockValueAcquiredCostMethod"] },
+  financingCashFlow: { tags: ["NetCashProvidedByUsedInFinancingActivities", "NetCashProvidedByUsedInFinancingActivitiesContinuingOperations"] },
+};
+
+export const BALANCES: Record<string, Item> = {
+  cash: { tags: ["CashAndCashEquivalentsAtCarryingValue", "Cash", "CashAndDueFromBanks", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"] },
+  shortInvestments: { tags: ["ShortTermInvestments", "MarketableSecuritiesCurrent", "DebtSecuritiesCurrent", "AvailableForSaleSecuritiesDebtSecuritiesCurrent", "AvailableForSaleSecuritiesCurrent", "OtherShortTermInvestments"] },
+  receivables: { tags: ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent", "AccountsAndOtherReceivablesNetCurrent", "AccountsNotesAndLoansReceivableNetCurrent"] },
+  inventory: { tags: ["InventoryNet", "InventoryFinishedGoodsNetOfReserves", "RetailRelatedInventoryMerchandise"] },
+  currentAssets: { tags: ["AssetsCurrent"] },
+  ppe: { tags: ["PropertyPlantAndEquipmentNet", "PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization", "PublicUtilitiesPropertyPlantAndEquipmentNet", "RealEstateInvestmentPropertyNet"] },
+  goodwill: { tags: ["Goodwill"] },
+  intangibles: { tags: ["IntangibleAssetsNetExcludingGoodwill", "FiniteLivedIntangibleAssetsNet"] },
+  totalAssets: { tags: ["Assets"] },
+  payables: { tags: ["AccountsPayableCurrent", "AccountsPayableTradeCurrent", "AccountsPayableAndAccruedLiabilitiesCurrent"] },
+  deferredRevenue: { tags: ["ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent"] },
+  shortDebt: { tags: ["DebtCurrent"], any: [["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"], ["ShortTermBorrowings", "NotesAndLoansPayable", "CommercialPaper", "OtherShortTermBorrowings", "NotesPayableCurrent", "ConvertibleNotesPayableCurrent", "ConvertibleDebtCurrent", "LineOfCreditFacilityFairValueOfAmountOutstanding", "LinesOfCreditCurrent", "LoansPayableCurrent"]] },
+  currentLiabilities: { tags: ["LiabilitiesCurrent"] },
+  longDebt: { tags: ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesPayable", "SeniorLongTermNotes", "ConvertibleLongTermNotesPayable", "ConvertibleDebtNoncurrent", "LongTermNotesAndLoans", "LongTermLoansPayable", "LongTermLoansFromBank", "OtherLongTermDebtNoncurrent", "OtherLoansPayableLongTerm"] },
+  reportedDebt: { tags: ["DebtLongtermAndShorttermCombinedAmount", "LongTermDebt", "DebtAndCapitalLeaseObligations", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities", "DebtInstrumentCarryingAmount", "SeniorNotes", "NotesPayable", "ConvertibleNotesPayable", "LongTermLineOfCredit", "LineOfCredit", "LoansPayable", "SecuredDebt", "UnsecuredDebt", "UnsecuredLongTermDebt", "SecuredLongTermDebt"] },
+  reportedLiabilities: { tags: ["Liabilities"] },
+  liabilitiesAndEquity: { tags: ["LiabilitiesAndStockholdersEquity"] },
+  retainedEarnings: { tags: ["RetainedEarningsAccumulatedDeficit"] },
+  equity: { tags: ["StockholdersEquity", "CommonStockholdersEquity", "PartnersCapital", "MembersEquity"] },
+  minority: { tags: ["MinorityInterest"] },
+  equityWithMinority: { tags: ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "StockholdersEquity"] },
+};

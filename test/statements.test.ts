@@ -1,0 +1,92 @@
+import { fixScales } from "../pipeline/scales.ts";
+import assert from "node:assert/strict";
+import test from "node:test";
+import { fixSlips } from "../pipeline/company.ts";
+import { parseInstance } from "../pipeline/instance.ts";
+import { tidyName } from "../pipeline/names.ts";
+import { buildStatements, type Fact, type Facts } from "../pipeline/statements.ts";
+
+let n = 0;
+const fact = (start: string | undefined, end: string, val: number, form: string, filed: string, fy = 2025): Fact => ({ ...(start && { start }), end, val, form, filed, fy, fp: null, accn: `${form}-${filed}-${n++ && ""}` });
+const usd = (list: Fact[], unit = "USD") => ({ units: { [unit]: list } });
+
+// Two calendar years, then nine months of a third. Later quarters only come as year-to-date.
+const flows = (scale: number): Fact[] => [
+  fact("2024-01-01", "2024-12-31", 100 * scale, "10-K", "2025-02-01", 2024),
+  fact("2025-01-01", "2025-03-31", 20 * scale, "10-Q", "2025-05-01"),
+  fact("2025-01-01", "2025-06-30", 50 * scale, "10-Q", "2025-08-01"),
+  fact("2025-01-01", "2025-09-30", 90 * scale, "10-Q", "2025-11-01"),
+  fact("2025-01-01", "2025-12-31", 140 * scale, "10-K", "2026-02-01"),
+  fact("2026-01-01", "2026-03-31", 60 * scale, "10-Q", "2026-05-01", 2026),
+];
+const facts: Facts = { Revenues: usd(flows(10)), NetIncomeLoss: usd(flows(1)), OperatingIncomeLoss: usd(flows(2)) };
+
+test("splits year-to-date figures into quarters, including the unreported fourth", () => {
+  const { quarterly } = buildStatements(facts, [])!;
+  assert.deepEqual(quarterly.labels, ["Q1 2025", "Q2 2025", "Q3 2025", "Q4 2025", "Q1 2026"]);
+  assert.deepEqual(quarterly.rows.netIncome, [20, 30, 40, 50, 60]);
+});
+test("last 12 months = last year + this year so far - same months last year", () => {
+  const { ttm, annual } = buildStatements(facts, [])!;
+  assert.deepEqual(annual.labels, ["FY 2024", "FY 2025"]);
+  assert.equal(ttm.rows.netIncome[0], 140 + 60 - 20);
+  assert.equal(ttm.ends[0], "2026-03-31");
+});
+test("a later restatement replaces the first figure", () => {
+  const more = { ...facts, NetIncomeLoss: usd([...flows(1), fact("2024-01-01", "2024-12-31", 95, "10-K", "2026-02-01")]) };
+  assert.equal(buildStatements(more, [])!.annual.rows.netIncome[0], 95);
+});
+test("a fourth quarter comes from the nine months as first reported, not as restated after a sale", () => {
+  const sold = (list: Fact[]) => usd([...list, fact("2025-01-01", "2025-03-31", 100, "10-Q", "2026-05-01", 2026)]);
+  const out = buildStatements({ ...facts, Revenues: sold(flows(10)) }, [])!;
+  assert.equal(out.ttm.rows.revenue[0], 1400 - 200 + 600); assert.equal(out.quarterly.rows.revenue[0], 100); assert.equal(out.rebased, 5);
+  assert.equal(buildStatements(facts, [])!.rebased, undefined);
+});
+test("a full-year amount dated as the last quarter is ignored", () => {
+  const out = buildStatements({ ...facts, NetIncomeLoss: usd([...flows(1), fact("2025-10-01", "2025-12-31", 140, "10-K", "2026-02-01")]) }, [])!;
+  assert.equal(out.quarterly.rows.netIncome[3], 50);
+});
+test("figures filed before a split move to today's share basis; later ones don't", () => {
+  const eps = { ...facts, EarningsPerShareDiluted: usd([
+    fact("2024-01-01", "2024-12-31", 5, "10-K", "2025-02-01", 2024), fact("2025-01-01", "2025-12-31", 0.6, "10-K", "2026-02-01")], "USD/shares") };
+  assert.deepEqual(buildStatements(eps, [{ date: "2025-07-01", ratio: 10 }])!.annual.rows.epsDiluted, [0.5, 0.6]);
+});
+test("a missing figure stays missing instead of becoming zero", () => {
+  const { annual } = buildStatements({ ...facts, ResearchAndDevelopmentExpense: usd([fact("2025-01-01", "2025-12-31", 7, "10-K", "2026-02-01")]) }, [])!;
+  assert.deepEqual(annual.rows.rnd, [null, 7]);
+  assert.deepEqual(annual.rows.capex, [null, null]);
+  assert.deepEqual(annual.rows.freeCashFlow, [null, null]);
+});
+test("no gross profit when the reported cost clearly covers only part of the business", () => {
+  const cost = (v: number) => ({ ...facts, CostOfGoodsAndServicesSold: usd([fact("2025-01-01", "2025-12-31", v, "10-K", "2026-02-01")]) });
+  assert.equal(buildStatements(cost(100), [])!.annual.rows.grossProfit[1], null);
+  assert.equal(buildStatements(cost(1000), [])!.annual.rows.grossProfit[1], 400);
+});
+test("reads company totals, not segment figures, from a single report", () => {
+  const xml = `<context id="a"><entity><identifier>1</identifier></entity><period><startDate>2026-01-01</startDate><endDate>2026-03-31</endDate></period></context>
+    <context id="b"><entity><segment><xbrldi:explicitMember dimension="x">y:SegmentMember</xbrldi:explicitMember></segment></entity><period><startDate>2026-01-01</startDate><endDate>2026-03-31</endDate></period></context>
+    <context id="c"><entity><segment><xbrldi:explicitMember dimension="x">us-gaap:CommonClassAMember</xbrldi:explicitMember></segment></entity><period><instant>2026-04-20</instant></period></context>
+    <unit id="u"><measure>iso4217:USD</measure></unit><unit id="s"><measure>xbrli:shares</measure></unit>
+    <us-gaap:Revenues contextRef="a" unitRef="u" decimals="-6">500</us-gaap:Revenues><us-gaap:Revenues contextRef="b" unitRef="u">200</us-gaap:Revenues>
+    <dei:EntityCommonStockSharesOutstanding contextRef="c" unitRef="s">9</dei:EntityCommonStockSharesOutstanding>`;
+  const { facts: f, classShares } = parseInstance(xml, { accn: "1", form: "10-Q", filed: "2026-05-01" });
+  assert.deepEqual(f["us-gaap"].Revenues.units.USD.map((x) => [x.start, x.end, x.val]), [["2026-01-01", "2026-03-31", 500]]);
+  assert.deepEqual(classShares, [{ member: "us-gaap:CommonClassAMember", end: "2026-04-20", val: 9 }]);
+});
+test("tidies SEC names", () => {
+  assert.equal(tidyName("NVIDIA CORP"), "NVIDIA Corp");
+  assert.equal(tidyName("COCA COLA CO"), "Coca Cola Co");
+  assert.equal(tidyName("Apple Inc."), "Apple Inc.");
+});
+
+test("a report filed a thousand times too big is put back in step with the others", () => {
+  const facts: any = {};
+  for (let k = 0; k < 6; k++) facts[`T${k}`] = { units: { USD: [2021, 2022, 2023].flatMap((y) => [y - 1, y].map((p) => ({ start: `${p}-01-01`, end: `${p}-12-31`, val: (k + 1) * p * (y === 2023 ? 1000 : 1), accn: `a${y}`, fy: y, fp: "FY", form: "10-K", filed: `${y + 1}-02-01` }))) } };
+  assert.equal(fixScales([facts]), 1);
+  assert.deepEqual(facts.T0.units.USD.map((f: any) => f.val), [2020, 2021, 2021, 2022, 2022, 2023]);
+  assert.equal(fixScales([facts]), 0);
+});
+test("sales filed as zero beside real costs become unknown, and a stray minus sign goes", () => {
+  const t = { labels: [], ends: [], rows: { revenue: [115e6, -127e6, 143e6, 0, 5e6, 0], costOfRevenue: [null, null, null, 90e6, null, null] } };
+  fixSlips(t); assert.deepEqual(t.rows.revenue, [115e6, 127e6, 143e6, null, 5e6, 0]);
+});

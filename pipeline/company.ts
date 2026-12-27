@@ -1,0 +1,146 @@
+// Everything about one company: statements, metrics and labels, from the raw downloads.
+import { existsSync, readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import type { Company, Table, Value } from "../shared/types.ts";
+import { fillFromClasses } from "./classes.ts";
+import { mergeFacts, parseInstance, sumClasses, type ClassFact } from "./instance.ts";
+import { computeMetrics, ODD_VALUE, type Bar, type Output } from "./metrics.ts";
+import { ownSplits } from "./ifrs.ts";
+import { fixScales } from "./scales.ts";
+import { tidyName } from "./names.ts";
+import { PREDECESSORS } from "./predecessors.ts";
+import { readGz, readPrices } from "./prices.ts";
+import { countryOf, placeOf } from "./sectors.ts";
+import { buildStatements, currentShares, type Facts, type Split } from "./statements.ts";
+
+export const RAW = "data/raw";
+export type Listed = { cik: number; name: string; symbol: string; exchange: string; aliases: string[]; sic: string; industry: string; form?: string };
+type Built = { annual: Table; quarterly: Table; ttm: Table; shares: Value; currency?: string; usdRate?: Value; adrRatio?: Value; notes?: string[]; rebased?: number };
+export type Result = Output & { company: Company; latest: string };
+/** A company we can't show, with the kind of reason. */
+export class Skip extends Error {}
+
+// Foreign companies that file US-style reports but list depositary shares: ordinary shares behind each
+// one, from the cover of their latest 10-K. Null where the cover doesn't say.
+const RECEIPTS: Record<number, number | null> = {
+  1651308: 13, 1704292: 10, 1888886: 3, 1479615: 3, 1613780: 5, 897448: 20, 1719714: 5, 1494558: 20, 1541157: 2000, // ONC ZLAB GPCR SLN DBVT AMRN MREO AMBO AKTX
+  1643303: 1, 1041934: null, 1671502: null, // NNDM FOCL QNRX
+};
+
+const days = (from: string, to: string) => (from && to ? (Date.parse(to) - Date.parse(from)) / 864e5 : 0);
+/** Sales filed as zero beside real costs, or right after a year of over 100 million, were not zero, and a lone minus sign between two normal years is a typing slip. */
+export function fixSlips(t: Table) {
+  const { revenue, costOfRevenue } = t.rows;
+  t.rows.revenue = revenue.map((v, i) => {
+    if (v === 0 && ((costOfRevenue?.[i] ?? 0) > 1e6 || (revenue[i - 1] ?? 0) > 1e8)) return null;
+    const a = revenue[i - 1], b = revenue[i + 1];
+    return v !== null && v < 0 && a && b && a > 0 && b > 0 && -v > 0.5 * Math.min(a, b) && -v < 2 * Math.max(a, b) ? -v : v;
+  });
+}
+
+const isBank = (sic: string) => /^(602|603|6199|6211)/.test(sic);
+const round = (v: Value) => (v === null || !Number.isFinite(v) ? null : Math.abs(v) >= 1000 ? Math.round(v) : Math.round(v * 1e4) / 1e4);
+
+type BuildForeign = (input: { facts: Record<string, any>; company: { cik: number; symbol: string; name: string; form: string }; splits: Split[] }) => Promise<null | Required<Omit<Built, "notes">> & { notes?: string[] }>;
+let foreign: BuildForeign | null | undefined;
+async function loadForeign(): Promise<BuildForeign | null> {
+  if (foreign === undefined) {
+    const path = new URL("./foreign.ts", import.meta.url);
+    foreign = existsSync(path) ? ((await import(path.href)).buildForeign ?? null) : null;
+  }
+  return foreign!;
+}
+
+export async function buildCompany(c: Listed, market: Bar[] | null, today: string): Promise<Result> {
+  const file = `${RAW}/facts/${c.cik}.json.gz`;
+  if (!existsSync(file)) throw new Skip("statements not downloaded");
+  const facts: Record<string, Facts> = readGz(file).facts ?? {};
+  for (const old of PREDECESSORS[c.cik] ?? []) {
+    const f = `${RAW}/facts/${old}.json.gz`;
+    if (existsSync(f)) mergeFacts(facts, readGz(f).facts);
+  }
+  const reports = `${RAW}/reports/${c.cik}.json`;
+  let classes: Value = null;
+  const classFacts: ClassFact[] = [];
+  for (const r of existsSync(reports) ? JSON.parse(readFileSync(reports, "utf8")) : []) {
+    const xml = `${RAW}/reports/${r.accn}.xml.gz`;
+    if (!existsSync(xml)) continue;
+    const { facts: extra, classShares, classFacts: perClass } = parseInstance(gunzipSync(readFileSync(xml)).toString(), r, c.name);
+    mergeFacts(facts, extra);
+    // An old report's classes say nothing about today when a newer cover gives one count.
+    const newest = (list: { end: string }[]) => list.map((f) => f.end).sort().at(-1) ?? "";
+    if (days(newest(classShares), newest(facts.dei?.EntityCommonStockSharesOutstanding?.units.shares ?? [])) < 45) classes ??= sumClasses(c.symbol, classShares);
+    classFacts.push(...perClass);
+  }
+  fixScales([facts["us-gaap"], facts["ifrs-full"]]);
+  if (classFacts.length && facts["us-gaap"]) fillFromClasses(facts["us-gaap"], classFacts, c.symbol);
+  const submissionFile = `${RAW}/submissions/${c.cik}.json.gz`, submission = existsSync(submissionFile) ? readGz(submissionFile) : null;
+  const form = (c.form ?? submission?.filings?.recent?.form?.find((f: string) => ["10-K", "20-F", "40-F"].includes(f)) ?? "10-K") as NonNullable<Company["form"]>;
+  const prices = readPrices(RAW, c.symbol), bank = isBank(c.sic);
+
+  // The classes on the cover added together beat a count from the statements, unless some are clearly missing.
+  const pickShares = (counted: Value): Value => (classes === null || (counted !== null && c.symbol !== "BRK-B" && c.symbol !== "BH-A" && classes < counted * 0.9 && classes > counted * 0.02) ? counted : classes);
+  // A changed depositary ratio shows up as a split of the listed share only, not of the ordinary ones.
+  const splits = c.cik in RECEIPTS && facts["us-gaap"] ? ownSplits(facts["us-gaap"], prices.splits) : prices.splits;
+  let built: Built | null = null;
+  const home = () => {
+    const s = facts["us-gaap"] && buildStatements(facts["us-gaap"], splits, bank);
+    // Reports in another currency give rows with nothing in them.
+    if (!s || !s.annual.labels.length || !["netIncome", "totalAssets", "revenue"].some((k) => s.ttm.rows[k][0] !== null || s.annual.rows[k].some((v) => v !== null))) return null;
+    const last = (k: string) => s.ttm.rows[k]?.[0] ?? null, per = last("epsDiluted"), profit = last("netIncome");
+    const implied = last("sharesDiluted") ?? (per && profit && Math.abs(per) >= 0.05 && profit / per > 0 ? profit / per : null);
+    return { ...s, shares: pickShares(currentShares(facts.dei ?? {}, facts["us-gaap"], splits, implied)), ...(c.cik in RECEIPTS && { adrRatio: RECEIPTS[c.cik] }) };
+  };
+  if (form === "10-K") built = home();
+  if (!built) built = (await (await loadForeign())?.({ facts, company: { cik: c.cik, symbol: c.symbol, name: c.name, form }, splits: prices.splits })) ?? null;
+  if (!built && form !== "10-K") built = home();
+  if (!built || !built.annual.labels.length) throw new Skip(form === "10-K" ? "no usable statements" : `no usable statements (${form})`);
+
+  const { annual, quarterly, ttm } = built;
+  // A foreign bank earning more than its revenue: only a small part of the revenue was labelled.
+  if (bank && form !== "10-K") for (const t of [annual, quarterly, ttm]) {
+    t.rows.revenue = t.rows.revenue.map((v, i) => (v !== null && v > 0 && (t.rows.netIncome?.[i] ?? 0) > 1.5 * v ? null : v));
+  }
+  // The cover counts common shares only, though preferred ones share the profit, or counts some twice.
+  const last = annual.rows.netIncome?.length ? annual.rows.netIncome.length - 1 : -1, profit = annual.rows.netIncome?.[last] ?? null, each = annual.rows.epsDiluted?.[last] ?? null;
+  if (["PBR", "CIB", "BILI"].includes(c.symbol) && profit && each && profit / each > 0) built.shares = profit / each;
+  // Equity can't be larger than everything owned.
+  for (const t of [annual, quarterly, ttm]) if (t.rows.equity && t.rows.totalAssets) t.rows.equity = t.rows.equity.map((v, i) => (v !== null && t.rows.totalAssets[i] !== null && v > t.rows.totalAssets[i]! * 1.02 ? null : v));
+  // No company has two trillion shares: those were filed as if in thousands when they weren't.
+  const sane = (v: Value): Value => { while (v !== null && v > 2e12) v /= 1000; return v; };
+  built.shares = sane(built.shares);
+  for (const t of [annual, quarterly, ttm]) for (const k of ["sharesDiluted", "sharesBasic"]) if (t.rows[k]) t.rows[k] = t.rows[k].map(sane);
+  for (const t of [annual, quarterly, ttm]) fixSlips(t);
+  // The same EPS in pence one year and pounds the next, or a thousand times too big.
+  for (const k of ["epsDiluted", "epsBasic"]) if (annual.rows[k]) {
+    const per = annual.rows[k].map((e, i) => { const n = annual.rows.netIncome?.[i]; return e && n && n / e > 0 ? n / e : null; }), middle = per.filter((v) => v !== null).sort((a, b) => a - b);
+    const usual = middle[middle.length >> 1];
+    if (middle.length >= 4) annual.rows[k] = annual.rows[k].map((e, i) => {
+      const by = per[i] === null ? undefined : [100, 1000].find((f) => usual / per[i]! / f > 0.6 && usual / per[i]! / f < 1.67);
+      return e !== null && by ? e / by : e;
+    });
+  }
+  for (const k of ["sharesDiluted", "sharesBasic"]) if (annual.rows[k]) annual.rows[k] = annual.rows[k].map((s, i) => {
+    const n = annual.rows.netIncome?.[i], e = annual.rows.epsDiluted?.[i] ?? annual.rows.epsBasic?.[i];
+    return s && n && e && Math.abs(n / e / s / 1000 - 1) < 0.1 ? s * 1000 : s;
+  });
+  for (const t of [annual, quarterly, ttm]) {
+    for (const k of Object.keys(t.rows)) {
+      const row = t.rows[k].map(round);
+      if (k !== "revenue" && [annual, quarterly, ttm].every((x) => x.rows[k]?.every((v) => v === null) ?? true)) delete t.rows[k];
+      else t.rows[k] = row;
+    }
+  }
+  const name = tidyName(c.name), { sector, industry } = placeOf(c.symbol, c.sic, c.name), abroad = built.currency !== undefined && built.currency !== "USD";
+  const company: Company = {
+    symbol: c.symbol, name, exchange: c.exchange, industry, cik: c.cik, aliases: c.aliases, shares: built.shares, annual, quarterly, ttm,
+    sector, country: countryOf(submission, form), form,
+    ...(abroad && { currency: built.currency, ...(built.usdRate ? { usdRate: built.usdRate } : {}) }), ...(built.adrRatio !== undefined && { adrRatio: built.adrRatio }),
+    ...(built.notes?.length && { notes: built.notes }),
+  };
+  const out = computeMetrics({ annual, quarterly, ttm, shares: built.shares, sector, isBank: bank, usdRate: abroad ? built.usdRate : 1, adrRatio: built.adrRatio, rebased: built.rebased, ...prices, market, today });
+  // The page says so when the market value had to be left out.
+  if (built.rebased !== undefined) (company.notes ??= []).push("The company restated last year's sales, usually after selling or splitting off a business. Older quarters and the last 12 months can still include the part that left, so sales growth compares this year so far with the same months a year earlier.");
+  if (out.notes.includes(ODD_VALUE)) (company.notes ??= []).push("The share count and the price don't fit together, so market value and the ratios built on it are left out.");
+  return { ...out, company, latest: [annual.ends.at(-1), quarterly.ends.at(-1), ttm.ends[0]].filter(Boolean).sort().at(-1) ?? "" };
+}

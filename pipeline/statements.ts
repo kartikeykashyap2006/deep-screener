@@ -1,0 +1,409 @@
+// Turns one company's raw SEC facts into yearly and quarterly statements.
+import { BALANCES, FLOWS, type Item } from "./concepts.ts";
+import { agreeOnShares } from "./metrics.ts";
+
+export type Fact = { start?: string; end: string; val: number; accn: string; fy: number | null; fp: string | null; form: string; filed: string };
+export type Facts = Record<string, { units: Record<string, Fact[]> }>;
+export type Split = { date: string; ratio: number };
+type Value = number | null;
+export type Table = { labels: string[]; ends: string[]; rows: Record<string, Value[]> };
+type Year = { start: number; end: number; label: number; quarters: (number | null)[]; open: boolean };
+
+const DAY = 86400000;
+export const day = (iso: string) => Math.round(Date.parse(iso) / DAY);
+export const iso = (d: number) => new Date(d * DAY).toISOString().slice(0, 10);
+const near = (a: number, b: number, slack: number) => Math.abs(a - b) <= slack;
+const FORMS = /^(10-K|10-Q|8-K)/;
+const UNITS = { usd: "USD", perShare: "USD/shares", shares: "shares" } as const;
+
+const SLIPS = [1e3, 1e6, 1e-3, 1e-6];
+/** `past` holds every value filed for the period, oldest first. */
+type Span = { start: number; end: number; val: number; filed: string; past?: Span[] };
+
+// Keeps the most recently filed value for each period, so restatements win, and puts
+// per-share figures filed before a stock split on today's share basis. The exception is a lone
+// newest value a round thousand or million times off from two or more that agree: a unit slip.
+function readTag(facts: Facts, tag: string, item: Item, splits: Split[]): Span[] {
+  const unit = item.unit ?? "usd";
+  const best = new Map<string, Span>(), all = new Map<string, Span[]>(), yearly = new Set<string>();
+  // The same amount on two different quarters of one report: one of the dates is wrong.
+  const sameAmount = new Map<string, Set<string>>();
+  for (const f of facts[tag]?.units[UNITS[unit]] ?? []) if (f.start && f.val && /^10-Q/.test(f.form)) {
+    const key = `${f.accn}|${f.val}|${Math.round((day(f.end) - day(f.start)) / 30)}`;
+    sameAmount.set(key, (sameAmount.get(key) ?? new Set()).add(f.end));
+  }
+  for (const f of facts[tag]?.units[UNITS[unit]] ?? []) {
+    if (!FORMS.test(f.form)) continue;
+    const key = `${f.start ?? ""}|${f.end}`;
+    // A quarterly report never restates a full year: such a date is a filing mistake.
+    if (f.start && /^10-Q/.test(f.form) && day(f.end) - day(f.start) > 340 && best.has(key)) continue;
+    if (f.start && best.has(key) && (sameAmount.get(`${f.accn}|${f.val}|${Math.round((day(f.end) - day(f.start)) / 30)}`)?.size ?? 0) > 1) continue;
+    const factor = unit === "usd" ? 1 : splits.reduce((n, s) => (s.date > f.filed ? n * s.ratio : n), 1);
+    const val = unit === "perShare" ? f.val / factor : f.val * factor;
+    const span = { start: f.start ? day(f.start) : NaN, end: day(f.end), val, filed: f.filed }, list = all.get(key), seen = best.get(key);
+    // After a reverse merger the quarterly report shows the other company's year-end. Keep our own.
+    if (!f.start && unit === "usd" && seen && yearly.has(key) && /^10-Q/.test(f.form) && !(val / seen.val > 0.6 && val / seen.val < 1.67)) continue;
+    if (!f.start && /^10-K/.test(f.form)) yearly.add(key);
+    if (list) list.push(span); else all.set(key, [span]);
+    if (!seen || seen.filed < f.filed) best.set(key, span);
+  }
+  for (const [key, list] of all) {
+    const pick = best.get(key)!, rest = list.filter((s) => s.filed < pick.filed && s.val);
+    const off = (s: Span) => SLIPS.some((f) => Math.abs(pick.val / s.val / f - 1) < 0.1);
+    if (rest.length > 1 && rest.every(off)) best.set(key, rest.sort((a, b) => a.filed.localeCompare(b.filed)).at(-1)!);
+  }
+  const out = [...best.entries()].map(([key, span]) => ({ ...span, past: all.get(key)!.sort((a, b) => a.filed.localeCompare(b.filed)) }));
+  // A full-year amount dated as the last quarter.
+  return item.average || unit !== "usd" ? out : out.filter((s) => !(s.val && s.end - s.start < 105 && out.some((y) => near(y.end, s.end, 3) && y.end - y.start > 340 && near(y.val / s.val, 1, 0.001))));
+}
+
+const ANCHORS = ["NetIncomeLoss", "ProfitLoss", "EarningsPerShareDiluted", "EarningsPerShareBasic", "NetCashProvidedByUsedInOperatingActivities", "IncomeTaxExpenseBenefit", "Revenues", "SalesRevenueNet", "RevenueFromContractWithCustomerExcludingAssessedTax", "NetIncomeLossAvailableToCommonStockholdersBasic"];
+
+export function findYears(facts: Facts): Year[] {
+  const annual: Fact[] = [], interim: Fact[] = [], young: Fact[] = [];
+  for (const tag of ANCHORS) {
+    for (const list of Object.values(facts[tag]?.units ?? {})) {
+      for (const f of list) {
+        if (!f.start) continue;
+        const length = day(f.end) - day(f.start);
+        if (/^10-K/.test(f.form) && length > 340 && length < 385) annual.push(f);
+        else if (/^10-K/.test(f.form) && length > 5 && length < 340) young.push(f);
+        else if (/^10-Q/.test(f.form)) interim.push(f);
+      }
+    }
+  }
+  // A company in its first year has only a short one, or none yet.
+  if (!annual.length) annual.push(...young);
+  if (!annual.length) return firstYear(interim);
+
+  // The newest period in each annual report is that report's own fiscal year.
+  const own = new Map<string, Fact>();
+  for (const f of annual) if (!own.has(f.accn) || f.end > own.get(f.accn)!.end) own.set(f.accn, f);
+  const ownEnds = [...own.values()].map((f) => day(f.end));
+  const found = new Map<number, { start: number; end: number; votes: number }>();
+  for (const f of annual) {
+    const start = day(f.start!), end = day(f.end);
+    // Accept a report's own year, or an earlier comparison year that lines up with one.
+    if (!ownEnds.some((o) => near((o - end) / 365.25, Math.round((o - end) / 365.25), 0.03))) continue;
+    const hit = [...found.values()].find((y) => near(y.end, end, 6));
+    if (hit) hit.votes++;
+    else found.set(end, { start, end, votes: 1 });
+  }
+  const years = [...found.values()].sort((a, b) => a.end - b.end)
+    .filter((y, i, all) => !all.some((o) => o !== y && Math.abs(o.end - y.end) < 330 && o.votes > y.votes));
+
+  // Companies name fiscal years differently (a year ending January 2026 may be 2025 or
+  // 2026), so follow whichever convention the company's own reports use most.
+  const plain = (end: number) => new Date((end - 10) * DAY).getUTCFullYear();
+  const tally = new Map<number, number>();
+  for (const f of own.values()) {
+    const offset = (f.fy ?? NaN) - plain(day(f.end));
+    if (Math.abs(offset) <= 1) tally.set(offset, (tally.get(offset) ?? 0) + 1);
+  }
+  const offset = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+
+  const quarterEnds = new Set<number>();
+  const newest = new Map<string, number>();
+  for (const f of interim) newest.set(f.accn, Math.max(newest.get(f.accn) ?? 0, day(f.end)));
+  for (const f of interim) {
+    const end = day(f.end), top = newest.get(f.accn)!;
+    if (end === top || near(top - end, 364, 8)) quarterEnds.add(end);
+  }
+  const last = years.at(-1)!;
+  const spans = years.map((y) => ({ ...y, open: false }));
+  const latest = Math.max(...newest.values(), 0);
+  if (latest > last.end + 40) spans.push({ start: last.end + 1, end: last.end + 365, votes: 0, open: true });
+
+  return spans.map(({ start, end, open }) => {
+    const quarters: (number | null)[] = [null, null, null];
+    for (const q of quarterEnds) {
+      if (q <= start + 40 || q >= end - 40) continue;
+      quarters[Math.min(3, Math.max(1, Math.round((q - start) / 91.25))) - 1] = q;
+    }
+    return { start, end, open, label: plain(end) + offset, quarters };
+  });
+}
+
+// Newly listed, with quarterly reports only: the year before them holds just its closing balances.
+function firstYear(interim: Fact[]): Year[] {
+  const longest = [...interim].sort((a, b) => b.end.localeCompare(a.end) || a.start!.localeCompare(b.start!))[0];
+  if (!longest) return [];
+  const start = day(longest.start!), quarters: (number | null)[] = [null, null, null];
+  for (const f of interim) {
+    const q = Math.round((day(f.end) - start) / 91.25);
+    if (q >= 1 && q <= 3 && near(day(f.start!), start, 5)) quarters[q - 1] = day(f.end);
+  }
+  const label = new Date((start - 10) * DAY).getUTCFullYear();
+  return [{ start: start - 365, end: start - 1, open: false, label, quarters: [null, null, null] }, { start, end: start + 364, open: true, label: label + 1, quarters }];
+}
+
+/** `known`: the year-to-date figure as it stood when the full year was filed, before any later restatement. */
+type Series = { year: Value[]; quarter: Value[][]; toDate: Value[][]; known: Value[][] };
+
+function flowSeries(spans: Span[], years: Year[], average: boolean, asRestated?: Set<number>): Series {
+  const find = (start: number, end: number) => spans.find((s) => near(s.end, end, 3) && near(s.start, start, 5));
+  const at = (start: number, end: number) => find(start, end)?.val ?? null;
+  const year: Value[] = [], quarter: Value[][] = [], sofar: Value[][] = [], known: Value[][] = [];
+  for (const [n, y] of years.entries()) {
+    const full = y.open ? null : at(y.start, y.end);
+    const ends = [...y.quarters, y.open ? null : y.end];
+    const toDate = ends.map((e) => (e === null ? null : at(y.start, e)));
+    const filed = y.open ? undefined : find(y.start, y.end)?.filed;
+    const then = ends.map((e, i) => (e === null ? null : find(y.start, e)?.past?.findLast((s) => filed !== undefined && !asRestated?.has(n) && s.filed <= filed)?.val ?? toDate[i]));
+    const q: Value[] = ends.map((e, i) => {
+      if (e === null) return null;
+      const before = i === 0 ? y.start - 1 : ends[i - 1];
+      if (before === null) return null;
+      const direct = at(before + 1, e);
+      if (direct !== null) return direct;
+      if (average) return null;
+      return i > 0 && toDate[i] !== null && toDate[i - 1] !== null ? toDate[i]! - (i === 3 ? then : toDate)[i - 1]! : null;
+    });
+    year.push(full);
+    quarter.push(q);
+    sofar.push(toDate); known.push(then);
+  }
+  return { year, quarter, toDate: sofar, known };
+}
+
+function balanceSeries(spans: Span[], years: Year[]): Series {
+  const at = (end: number | null) => (end === null ? null : spans.find((s) => Number.isNaN(s.start) && near(s.end, end, 3))?.val ?? null);
+  const quarter = years.map((y) => [...y.quarters, y.open ? null : y.end].map(at));
+  return { year: years.map((y) => (y.open ? null : at(y.end))), quarter, toDate: quarter, known: quarter };
+}
+
+const zip = (list: Series[], pick: (values: Value[]) => Value): Series => ({
+  year: list[0].year.map((_, i) => pick(list.map((s) => s.year[i]))),
+  quarter: list[0].quarter.map((q, i) => q.map((_, j) => pick(list.map((s) => s.quarter[i][j])))),
+  toDate: list[0].toDate.map((q, i) => q.map((_, j) => pick(list.map((s) => s.toDate[i][j])))),
+  known: list[0].known.map((q, i) => q.map((_, j) => pick(list.map((s) => s.known[i][j])))),
+});
+const first = (v: Value[]) => v.find((x) => x !== null) ?? null;
+// The same amount under two labels, one of them a thousand times too big, is a unit slip.
+const largest = (v: Value[]) => {
+  const n = v.filter((x) => x !== null).filter((x, _, all) => !all.some((o) => o > 0 && Math.abs(x / o / 1000 - 1) < 1e-6));
+  return n.length ? Math.max(...n) : null;
+};
+const total = (v: Value[]) => (v.some((x) => x === null) ? null : v.reduce((a, b) => a! + b!, 0));
+const partial = (v: Value[]) => { const n = v.filter((x) => x !== null); return n.length ? n.reduce((a, b) => a + b, 0) : null; };
+
+function resolve(item: Item, read: (tag: string) => Series): Series {
+  const options: Series[] = [];
+  if (item.exact) options.push(...item.exact.map(read));
+  if (item.max) {
+    const parts = item.max.map(read), top = zip(parts, largest);
+    // A year 20 times the years on both sides is a filing slip when another label gives a sane figure.
+    top.year = top.year.map((v, i) => {
+      const around = [top.year[i - 1], top.year[i + 1]].filter((n) => n != null && n > 0) as number[];
+      if (v === null || around.length < 2 || v < 20 * Math.max(...around)) return v;
+      return largest(parts.map((p) => p.year[i]).filter((n) => n !== null && n < v / 20)) || v;
+    });
+    options.push(top);
+  }
+  if (item.tags) options.push(...item.tags.map(read));
+  if (item.sum) options.push(zip(item.sum.map((g) => zip(g.map(read), first)), total));
+  if (item.any) options.push(zip(item.any.map((g) => zip(g.map(read), first)), partial));
+  const main = zip(options, first);
+  if (!item.partial) return main;
+  // One choice for the whole company, from its latest year, so that periods can be compared and added.
+  const part = zip(item.partial.map(read), largest), i = part.year.findLastIndex((v) => v !== null);
+  const better = i >= 0 && (main.year[i] === null || part.year[i]! > main.year[i]! / 0.6);
+  return zip(better ? [part, main] : [main, part], first);
+}
+
+/**
+ * After a spin-off the same nine months exist twice: as first reported, and restated without the part that left.
+ * The full year may be on either basis. Whichever leaves a fourth quarter like the other three belongs with it.
+ */
+function restatedYears(sales: Series): Set<number> {
+  const out = new Set<number>();
+  sales.year.forEach((full, i) => {
+    const n = sales.toDate[i].slice(0, 3).findLastIndex((v) => v !== null), then = sales.known[i][n], now = sales.toDate[i][n];
+    if (full === null || n < 0 || !then || !now || near(then / now, 1, 0.005)) return;
+    const odd = (ytd: number) => { const rest = (full - ytd) / (3 - n) / (ytd / (n + 1)); return rest > 0 ? Math.abs(Math.log(rest)) : Infinity; };
+    if (odd(now) < odd(then)) out.add(i);
+  });
+  return out;
+}
+
+const firstReported = (item: Item, facts: Facts, splits: Split[], years: Year[]) => resolve(item, (tag) => flowSeries(readTag(facts, tag, item, splits), years, false)).known;
+
+/** Philip Morris counted tobacco taxes in its sales until 2022 and not since. Put every period on the newer basis. */
+function withoutExcise(sales: Series, read: (tag: string) => Series): Series {
+  const net = read("RevenueFromContractWithCustomerExcludingAssessedTax"), tax = read("ExciseAndSalesTaxes"), last = sales.year.findLastIndex((v) => v !== null);
+  const fits = sales.year.some((v, i) => v !== null && net.year[i] !== null && tax.year[i] !== null && tax.year[i]! > 0.05 * v && Math.abs((v - tax.year[i]!) / net.year[i]! - 1) < 0.01);
+  if (!fits || sales.year[last] !== net.year[last]) return sales;
+  return zip([sales, net, tax], ([all, without, taxes]) => without ?? minus(all, taxes));
+}
+
+// Some filers give share counts in thousands or millions while saying "ones". Profit divided by
+// earnings per share shows which, and the company's other periods settle those without it.
+const slip = (should: number, is: number, slack = 2) => SLIPS.find((f) => should / is / f > 1 / slack && should / is / f < slack) ?? 1;
+function fixUnits(shares: Series, eps: Series, profit: Series) {
+  const pairs: [Value[], Value[], Value[]][] = [[shares.year, eps.year, profit.year], ...shares.quarter.map((q, i): [Value[], Value[], Value[]] => [q, eps.quarter[i], profit.quarter[i]]), ...shares.toDate.map((q, i): [Value[], Value[], Value[]] => [q, eps.toDate[i], profit.toDate[i]])];
+  const sure: number[] = [], unsure: [Value[], number][] = [];
+  for (const [s, e, p] of pairs) s.forEach((v, i) => {
+    if (v === null || v <= 0) return;
+    const per = e[i], n = p[i];
+    if (per === null || n === null || Math.abs(per) < 0.05 || n / per <= 0) { unsure.push([s, i]); return; }
+    const by = slip(n / per, v, 1.25);
+    // Both a thousand times too big: 290 billion shares earning 280 each.
+    if (by === 1e-6 && v > 2e10) { s[i] = v / 1000; e[i] = per / 1000; sure.push(s[i]!); return; }
+    // The slip can also sit in the earnings per share: 2.92 filed as 2,920,000.
+    if (by !== 1 && Math.abs(per) >= 1000 && v >= 1e5) { e[i] = per * by; sure.push(v); return; }
+    s[i] = v * by;
+    // Still nowhere near: it counts something else, such as a partnership's outside units.
+    if (Math.abs(per) >= 0.25 && Math.max(n / per / s[i]!, s[i]! / (n / per)) > 8) { s[i] = null; return; }
+    if (Math.max(n / per / s[i]!, s[i]! / (n / per)) < 2) sure.push(s[i]!);
+  });
+  if (!sure.length) return;
+  const middle = sure.sort((a, b) => a - b)[sure.length >> 1];
+  for (const [s, i] of unsure) s[i] = s[i]! * slip(middle, s[i]!);
+}
+
+const minus = (a: Value, b: Value) => (a === null || b === null ? null : a - b);
+
+// Lines that companies often leave out but which follow from the ones they report.
+function derive(rows: Record<string, Value[]>, isBank: boolean) {
+  const each = (run: (i: number) => void) => rows.revenue.forEach((_, i) => run(i));
+  rows.opex = []; rows.ebitda = []; rows.freeCashFlow = []; rows.totalLiabilities = []; rows.totalDebt = []; rows.netCash = []; rows.cashAndInvestments = [];
+  each((i) => {
+    const r = (k: string) => rows[k][i];
+    if (isBank && r("netInterestIncome") !== null && r("nonInterestIncome") !== null) {
+      rows.revenue[i] = r("netInterestIncome")! + r("nonInterestIncome")!;
+    }
+    // Sales 20 times the years on both sides and 10 times all assets can only be a filing slip.
+    const sales = r("revenue"), sides = [rows.revenue[i - 1], rows.revenue[i + 1]].filter((v) => v != null);
+    if (sales !== null && sides.length === 2 && sales > 20 * Math.max(...sides) && sales > 10 * (r("totalAssets") ?? Infinity)) rows.revenue[i] = null;
+    if (isBank) rows.costOfRevenue[i] = rows.grossProfit[i] = null;
+    const reportedGross = r("grossProfit") !== null;
+    if (r("grossProfit") === null) rows.grossProfit[i] = minus(r("revenue"), r("costOfRevenue"));
+    else if (r("revenue") !== null) rows.costOfRevenue[i] = minus(r("revenue"), r("grossProfit"));
+    // Some companies (UnitedHealth, for one) report the cost of only part of what they sell.
+    // If most of the gap down to operating income is unexplained, a gross profit would mislead.
+    const gap = minus(r("grossProfit"), r("operatingIncome"));
+    if (gap !== null && !reportedGross && gap - (r("sga") ?? 0) - (r("rnd") ?? 0) - (r("depreciation") ?? 0) > 0.3 * (r("revenue") ?? 0)) {
+      rows.grossProfit[i] = rows.costOfRevenue[i] = null;
+    }
+    rows.opex[i] = minus(r("grossProfit"), r("operatingIncome"));
+    if (r("equity") === null) rows.equity[i] = minus(r("equityWithMinority"), r("minority") ?? 0);
+    rows.ebitda[i] = r("operatingIncome") === null || r("depreciation") === null ? null : r("operatingIncome")! + r("depreciation")!;
+    rows.freeCashFlow[i] = r("operatingCashFlow") === null || r("capex") === null ? null : r("operatingCashFlow")! - r("capex")!;
+    if (r("totalAssets") === null) rows.totalAssets[i] = r("liabilitiesAndEquity"); // the two sides always match
+    rows.totalLiabilities[i] = r("reportedLiabilities") ?? minus(r("liabilitiesAndEquity") ?? r("totalAssets"), r("equityWithMinority"));
+    if (r("longDebt") === null && r("reportedDebt") !== null) rows.longDebt[i] = Math.max(0, r("reportedDebt")! - (r("shortDebt") ?? 0));
+    // Short-term debt alone would badly understate the total, so leave it blank.
+    rows.totalDebt[i] = r("longDebt") === null ? null : r("longDebt")! + (r("shortDebt") ?? 0);
+    // Debt is part of what a company owes, so a larger figure (often a face value or a credit limit) is wrong.
+    if (rows.totalDebt[i] !== null && r("totalLiabilities") !== null && rows.totalDebt[i]! > r("totalLiabilities")! * 1.02) rows.totalDebt[i] = null;
+    rows.cashAndInvestments[i] = r("cash") === null ? null : r("cash")! + (r("shortInvestments") ?? 0);
+    rows.netCash[i] = minus(rows.cashAndInvestments[i], rows.totalDebt[i]);
+  });
+  for (const k of ["reportedDebt", "reportedLiabilities", "liabilitiesAndEquity", "equityWithMinority", "minority"]) delete rows[k];
+}
+
+export function buildStatements(facts: Facts, splits: Split[], isBank = false) {
+  const years = findYears(facts);
+  if (!years.length) return null;
+  const all: Record<string, Series> = {};
+  const asRestated = restatedYears(resolve(FLOWS.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false)));
+  for (const [name, item] of Object.entries(FLOWS)) {
+    all[name] = resolve(item, (tag) => flowSeries(readTag(facts, tag, item, splits), years, !!item.average, asRestated));
+  }
+  all.revenue = withoutExcise(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
+  for (const [shares, eps] of [["sharesBasic", "epsBasic"], ["sharesDiluted", "epsDiluted"]]) fixUnits(all[shares], all[eps], all.netIncome);
+  for (const [name, item] of Object.entries(FLOWS)) {
+    const s = all[name];
+    // Fourth quarters are never reported alone: take them from the full year.
+    s.quarter.forEach((q, i) => {
+      const [a, b, c, d] = q, full = s.year[i];
+      if (d !== null || full === null || a === null || b === null || c === null) return;
+      q[3] = item.average ? full * 4 - a - b - c : full - a - b - c;
+      // The sum only works for averages when the count was steady through the year.
+      if ((item.average && (q[3] < full / 2 || q[3] > full * 2)) || (name === "revenue" && q[3] < 0 && full > 0)) q[3] = null;
+    });
+  }
+  // Yearly EPS minus three quarters goes wrong when the share count moved a lot (a new listing, a merger).
+  // Where it can't be squared with the quarter's profit, divide that by the shares instead.
+  for (const [shares, eps] of [["sharesBasic", "epsBasic"], ["sharesDiluted", "epsDiluted"]]) all[eps].quarter.forEach((q, i) => {
+    const n = all.netIncome.quarter[i][3], s = all[shares].quarter[i][3] ?? all[shares].quarter[i][2];
+    if (q[3] === null || n === null || !s) return;
+    const should = n / s;
+    if (Math.abs(q[3] - should) > 0.1 + 2 * Math.abs(should)) q[3] = should;
+  });
+  for (const [name, item] of Object.entries(BALANCES)) {
+    all[name] = resolve(item, (tag) => balanceSeries(readTag(facts, tag, item, splits), years));
+  }
+
+  const closed = years.map((y, i) => ({ y, i })).filter(({ y }) => !y.open);
+  const annual: Table = { labels: closed.map(({ y }) => `FY ${y.label}`), ends: closed.map(({ y }) => iso(y.end)), rows: {} };
+  let cells: { label: string; end: number; i: number; q: number }[] = [];
+  years.forEach((y, i) => [...y.quarters, y.open ? null : y.end].forEach((end, q) => {
+    if (end !== null) cells.push({ label: `Q${q + 1} ${y.label}`, end, i, q });
+  }));
+  // Fiscal years overlap when a company moves its year end.
+  cells = cells.sort((a, b) => a.end - b.end || a.i - b.i).filter((c, i, all) => !all[i + 1] || all[i + 1].end - c.end > 20);
+  const quarterly: Table = { labels: cells.map((c) => c.label), ends: cells.map((c) => iso(c.end)), rows: {} };
+  for (const [name, s] of Object.entries(all)) {
+    annual.rows[name] = closed.map(({ i }) => s.year[i]);
+    quarterly.rows[name] = cells.map((c) => s.quarter[c.i][c.q]);
+  }
+
+  // Trailing 12 months: last year + this year so far - the same months last year. Adding four
+  // quarters is the fallback (and the norm for EPS). Balances are simply the latest ones.
+  const four = cells.slice(-4);
+  const joined = four.length === 4 && near(four[3].end - four[0].end, 273, 20);
+  const ttm: Table = { labels: ["TTM"], ends: [iso(cells.at(-1)?.end ?? closed.at(-1)!.y.end)], rows: {} };
+  const atYearEnd = !cells.length || cells.at(-1)!.end <= closed.at(-1)!.y.end;
+  // Sales restated by over 5% since last year: the last 12 months can't be compared with the 12 before,
+  // only this year so far with the same restated months.
+  let rebased: number | undefined;
+  if (!atYearEnd) {
+    const { i, q: n } = cells.at(-1)!, s = all.revenue, first = i > 0 ? s.toDate[i - 1][n] : null, now = s.toDate[i][n];
+    const firstFiled = i > 0 && years[i].open ? firstReported(FLOWS.revenue, facts, splits, years)[i - 1][n] : null;
+    if (first && now !== null && firstFiled && !near(firstFiled / first, 1, 0.05)) rebased = now / first - 1;
+  }
+  for (const name of Object.keys(all)) {
+    const q = quarterly.rows[name].slice(-4);
+    if (atYearEnd) ttm.rows[name] = [annual.rows[name].at(-1) ?? null];
+    else if (name in BALANCES || FLOWS[name]?.average) ttm.rows[name] = [q.at(-1) ?? null];
+    else {
+      const { i, q: n } = cells.at(-1)!, s = all[name];
+      const viaYear = i > 0 && years[i].open ? total([s.year[i - 1], s.toDate[i][n], s.known[i - 1][n] === null ? null : -s.known[i - 1][n]!]) : null;
+      const viaQuarters = joined ? total(q) : null;
+      // Sales below zero means the label changed between the reports being combined.
+      const sane = (v: Value) => (name === "revenue" && v !== null && v < 0 ? null : v);
+      ttm.rows[name] = [FLOWS[name].unit === "perShare" ? viaQuarters ?? viaYear : sane(viaYear) ?? sane(viaQuarters)];
+    }
+  }
+  for (const t of [annual, quarterly, ttm]) derive(t.rows, isBank);
+
+  // Drop leading periods that hold almost nothing.
+  for (const t of [annual, quarterly]) {
+    while (t.labels.length > 1 && ["revenue", "netIncome", "operatingCashFlow"].every((k) => t.rows[k][0] === null)) {
+      t.labels.shift(); t.ends.shift();
+      for (const r of Object.values(t.rows)) r.shift();
+    }
+  }
+  return { annual, quarterly, ttm, ...(rebased !== undefined && { rebased }) };
+}
+
+// Shares outstanding today. The cover page of the latest report is newest and nearly always right;
+// the statements only step in when it is missing, or to show that it was filed in thousands.
+export function currentShares(dei: Facts, facts: Facts, splits: Split[], implied: Value = null): Value {
+  const item: Item = { unit: "shares" };
+  const [cover, ...others] = [readTag(dei, "EntityCommonStockSharesOutstanding", item, splits), readTag(facts, "CommonStockSharesOutstanding", item, splits),
+    readTag(facts, "WeightedAverageNumberOfSharesOutstandingBasic", item, splits), readTag(facts, "WeightedAverageNumberOfDilutedSharesOutstanding", item, splits)]
+    .map((s) => s.filter((x) => x.val > 0).sort((a, b) => a.end - b.end || (a.start || 0) - (b.start || 0)).at(-1));
+  const newest = Math.max(...[cover, ...others].map((s) => s?.end ?? 0)), recent = (s?: Span) => s !== undefined && newest - s.end < 200;
+  const rest = others.filter(recent).map((s) => s!.val);
+  // A parent and its subsidiary can share one report, and then the cover count may be the subsidiary's.
+  const agreed = agreeOnShares(rest), backed = rest.length > 1 && agreed !== null && rest.filter((v) => Math.max(v / agreed, agreed / v) < 1.6).length > 1;
+  // Weighted counts can run far above it for another reason, warrants that cost next to nothing, but then the balance sheet agrees with the cover.
+  const balance = recent(others[0]) ? others[0]!.val : null, same = balance !== null && recent(cover) && Math.max(balance / cover!.val, cover!.val / balance) < 1.6;
+  if (recent(cover) && !(backed && !same && cover!.val < agreed! / 2 && slip(agreed!, cover!.val, 1.25) === 1)) {
+    const by = cover!.val < 1e6 ? rest.map((v) => slip(v, cover!.val, 1.25)).filter((f) => f > 1) : [];
+    return by.length > 1 && by.every((f) => f === by[0]) ? cover!.val * by[0] : cover!.val;
+  }
+  return agreeOnShares([...rest.map((v) => v * (implied === null ? 1 : slip(implied, v))), implied]);
+}
