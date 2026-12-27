@@ -4,12 +4,13 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { usdRate } from "./fx.ts";
-import { OWN_TAGS } from "./ownlabels.ts";
+import { OWN_TAGS, ownLabels } from "./ownlabels.ts";
 import { ifrsToUs, joinHistory, ownSplits, reportingCurrency, rulebook, usInCurrency } from "./ifrs.ts";
 import { mergeFacts, parseInstance, type Report } from "./instance.ts";
+import { instanceName } from "./reports.ts";
 import { buildStatements, day, type Facts, type Split, type Table } from "./statements.ts";
 
-const RAW = "data/raw", ADR = `${RAW}/adr`;
+const RAW = "data/raw", ADR = `${RAW}/adr`, INTERIM = `${ADR}/interim`;
 const gz = (f: string) => gunzipSync(readFileSync(f)).toString();
 
 // ---- Cover pages
@@ -212,9 +213,16 @@ const sicOf = (cik: number): string => {
 const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
 
 /** Reads one report's own figures; parseInstance only knows US labels, so IFRS ones borrow that name. */
-export function parseForeignInstance(xml: string, report: Report): Record<string, Facts> {
+export function parseForeignInstance(xml: string, report: Report, symbol = ""): Record<string, Facts> {
   const ifrs = parseInstance(xml.replace(/<(\/?)us-gaap:/g, "<$1skip:").replace(/<(\/?)ifrs-full:/g, "<$1us-gaap:"), report).facts["us-gaap"];
-  return { ...parseInstance(xml, report).facts, "ifrs-full": ifrs };
+  return { ...parseInstance(xml, report, "", ownLabels(symbol)).facts, "ifrs-full": ifrs };
+}
+
+/** An interim report's figures up to its own balance sheet date. What it says about the weeks after that is no quarter. */
+export function upToBalance(all: Record<string, Facts>): Record<string, Facts> {
+  const last = ["ifrs-full", "us-gaap"].flatMap((ns) => ["Assets", "EquityAndLiabilities", "LiabilitiesAndStockholdersEquity"].flatMap((t) => Object.values(all[ns]?.[t]?.units ?? {}).flat())).reduce((a, f) => (f.end > a ? f.end : a), "");
+  if (!last) return all;
+  return Object.fromEntries(Object.entries(all).map(([ns, tags]) => [ns, Object.fromEntries(Object.entries(tags).map(([t, { units }]) => [t, { units: Object.fromEntries(Object.entries(units).map(([u, l]) => [u, l.filter((f) => !f.start || day(f.end) - day(last) < 5)])) }]))]));
 }
 
 /** Some companies (Canadian National, for one) attach their tagged yearly accounts to a 6-K instead of the annual report. */
@@ -235,7 +243,7 @@ const SHARE_ROWS = ["WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAv
 const annualOnly = (t: Table): Table => ({ labels: [], ends: [], rows: Object.fromEntries(Object.keys(t.rows).map((k) => [k, []])) });
 const KEY_ROWS = ["revenue", "netIncome", "operatingCashFlow", "totalAssets", "equity"];
 
-export type Foreign = { annual: Table; quarterly: Table; ttm: Table; shares: number | null; currency: string; usdRate: number | null; adrRatio: number | null; notes?: string[] };
+export type Foreign = { annual: Table; quarterly: Table; ttm: Table; shares: number | null; currency: string; usdRate: number | null; adrRatio: number | null; grew?: Record<string, number>; notes?: string[] };
 
 export async function buildForeign({ facts: given, company, splits }: { facts: Record<string, any>; company: { cik: number; symbol: string; name: string; form: string }; splits: Split[] }): Promise<Foreign | null> {
   const notes: string[] = [], cover = coverOf(company.cik);
@@ -245,6 +253,11 @@ export async function buildForeign({ facts: given, company, splits }: { facts: R
     facts = {};
     mergeFacts(facts, given);
     mergeFacts(facts, parseForeignInstance(gz(`${ADR}/${cover.instance.accn}.xml.gz`), cover.instance));
+  }
+  const interim: Report[] = existsSync(`${INTERIM}/${company.cik}.json`) ? JSON.parse(readFileSync(`${INTERIM}/${company.cik}.json`, "utf8")) : [];
+  if (interim.length) {
+    if (facts === given) { facts = {}; mergeFacts(facts, given); }
+    for (const { accn } of interim) mergeFacts(facts, JSON.parse(gz(`${INTERIM}/${accn}.json.gz`)));
   }
   const ifrs = yearlySixK(facts["ifrs-full"] ?? {}), gaap = yearlySixK(facts["us-gaap"] ?? {});
   const { main, since } = rulebook(ifrs, gaap);
@@ -274,6 +287,8 @@ export async function buildForeign({ facts: given, company, splits }: { facts: R
   const built = buildStatements(us, listed, bank, false, sicOf(company.cik).startsWith("6"));
   if (!built || !built.annual.labels.length) return null;
   const { annual } = built;
+  // Growth over the 12 months before, taken before any change of share basis below.
+  const grew = Object.fromEntries(["revenue", "epsDiluted"].flatMap((k) => { const now = built.ttm.rows[k]?.[0], was = built.before[k]?.[0]; return now != null && was != null && was >= 0.01 ? [[k, now / was - 1]] : []; }));
   let { quarterly, ttm } = built;
   const last = annual.labels.length - 1;
 
@@ -333,7 +348,7 @@ export async function buildForeign({ facts: given, company, splits }: { facts: R
   // share, or a big reverse split since the report, which small companies tend to follow with a flood of new shares.
   const listedAs = cover && paired(cover.securities).find((s) => s.symbol && bare(s.symbol) === bare(company.symbol))?.title;
   if ((shares !== null && shares < 1e5) || (sinceReport < 0.2 && told === 1) || (listedAs && !isReceipt(listedAs) && !isCommon(listedAs) && /\b(?:notes?|bonds?|debentures?|debt)\b|(?:%|\bseries|cumulative|perpetual).*\bprefer/i.test(listedAs))) shares = null;
-  return { annual, quarterly, ttm, shares, currency, usdRate: await usdRate(currency), adrRatio: adrRatio === null ? null : Math.round(adrRatio * 1e6) / 1e6, ...(notes.length && { notes }) };
+  return { annual, quarterly, ttm, shares, currency, usdRate: await usdRate(currency), adrRatio: adrRatio === null ? null : Math.round(adrRatio * 1e6) / 1e6, grew: built.rebased === undefined ? grew : {}, ...(notes.length && { notes }) };
 }
 
 /** Ways to read the cover's share counts, likeliest first. Rows can be classes that add up, or a total followed by its classes. */
@@ -453,4 +468,63 @@ async function fetchCovers() {
   console.log(`Done: ${covers} covers, ${texts} first pages, ${reports} missing reports${failed.length ? `\nProblems (${failed.length}):\n${failed.join("\n")}` : ""}`);
 }
 
-if (process.argv[1]?.endsWith("pipeline/foreign.ts") && process.argv.includes("--fetch")) await fetchCovers();
+/** Half-year and quarterly reports (6-K) with figures that the SEC's combined file leaves out: since early 2026, nearly all of them. */
+async function fetchInterim() {
+  const headers = { "User-Agent": `Deep Screener ${process.env.SEC_CONTACT}` };
+  mkdirSync(INTERIM, { recursive: true });
+  let next = 0;
+  const get = async (url: string): Promise<string | null> => {
+    for (let attempt = 1; ; attempt++) {
+      const at = Math.max(Date.now(), next);
+      next = at + 170; // six a second; the SEC allows ten
+      await new Promise((r) => setTimeout(r, at - Date.now()));
+      try {
+        const res = await fetch(url, { headers, signal: AbortSignal.timeout(120000) });
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.text();
+      } catch (e) {
+        if (attempt === 4) throw new Error(`${url}: ${(e as Error).message}`);
+        await new Promise((r) => setTimeout(r, attempt * 8000));
+      }
+    }
+  };
+  const queue: { cik: number; symbol: string; doc: string; report: Report }[] = [], seen = new Set<number>();
+  for (const [cik, , symbol, exchange] of JSON.parse(gz(`${RAW}/tickers.json.gz`)).data) {
+    const file = `${RAW}/submissions/${cik}.json.gz`, factsFile = `${RAW}/facts/${cik}.json.gz`;
+    if (!["Nasdaq", "NYSE", "CBOE", "TXSE"].includes(exchange) || seen.has(cik) || !existsSync(file) || !existsSync(factsFile)) continue;
+    seen.add(cik);
+    const r = JSON.parse(gz(file)).filings.recent, from = new Date(Date.now() - 550 * 864e5).toISOString().slice(0, 10);
+    const mine = r.form.flatMap((form: string, i: number) => (/^6-K/.test(form) && r.isXBRLNumeric?.[i] && r.filingDate[i] > from ? [i] : []));
+    if (!mine.length) continue;
+    const have = new Set<string>();
+    for (const tags of Object.values(JSON.parse(gz(factsFile)).facts ?? {}) as Facts[]) for (const { units } of Object.values(tags)) for (const list of Object.values(units)) for (const f of list) have.add(f.accn);
+    for (const i of mine) if (!have.has(r.accessionNumber[i])) queue.push({ cik, symbol, doc: r.primaryDocument[i], report: { accn: r.accessionNumber[i], form: r.form[i], filed: r.filingDate[i] } });
+  }
+  const saved = new Map<number, Report[]>(), failed: string[] = [];
+  let read = 0, empty = 0;
+  const work = async () => {
+    for (let job = queue.shift(); job; job = queue.shift()) {
+      const { cik, symbol, doc, report } = job, file = `${INTERIM}/${report.accn}.json.gz`, folder = `https://www.sec.gov/Archives/edgar/data/${cik}/${report.accn.replaceAll("-", "")}`;
+      try {
+        if (!existsSync(file)) {
+          let xml = /\.html?$/.test(doc) ? await get(`${folder}/${doc.replace(/\.html?$/, "_htm.xml")}`) : null;
+          if (!xml) {
+            const names = JSON.parse((await get(`${folder}/index.json`)) ?? "{}").directory?.item?.map((x: { name: string }) => x.name) ?? [], name = instanceName(names);
+            xml = name ? await get(`${folder}/${name}`) : null;
+          }
+          // Only the figures are kept: the full files run to tens of megabytes each.
+          writeFileSync(file, gzipSync(JSON.stringify(xml ? upToBalance(parseForeignInstance(xml, report, symbol)) : {}))); read++; if (!xml) empty++;
+        }
+        saved.set(cik, [...(saved.get(cik) ?? []), report]);
+      } catch (e) { failed.push(`${symbol}: ${(e as Error).message}`); }
+      if (read && read % 100 === 0) console.log(`${read} interim reports read, ${queue.length} to go`);
+    }
+  };
+  console.log(`${queue.length} interim reports missing from the combined files`);
+  await Promise.all([1, 2, 3, 4].map(work));
+  for (const [cik, list] of saved) writeFileSync(`${INTERIM}/${cik}.json`, JSON.stringify(list));
+  console.log(`Done: ${read} read, ${empty} without figures${failed.length ? `\nProblems (${failed.length}):\n${failed.join("\n")}` : ""}`);
+}
+
+if (process.argv[1]?.endsWith("pipeline/foreign.ts") && process.argv.includes("--fetch")) { if (!process.argv.includes("--interim")) await fetchCovers(); await fetchInterim(); }

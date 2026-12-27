@@ -6,6 +6,8 @@ export type DayBar = Bar & { high: number; low: number; volume: number };
 export type Dividend = { date: string; amount: number };
 export type Input = {
   annual: Table; quarterly: Table; ttm: Table; shares: Value; sector: string; isBank?: boolean; rebased?: number;
+  /** Growth of the last 12 months over the 12 before, for companies without quarters. */
+  grew?: Record<string, number>;
   /** Dollars for one unit of the statements' currency. Null when the rate isn't known. */
   usdRate?: Value;
   /** Ordinary shares behind one US-listed share. Null when unknown, which blanks every price ratio. */
@@ -348,8 +350,8 @@ export function computeMetrics(x: Input): Output {
 
   // ---- Growth
   const quarterGrowth = (k: string) => growth(nq ? q(k)[nq - 1] ?? null : null, nq >= 5 && Math.abs(days(qe[nq - 5], qe[nq - 1]) - 365) < 25 ? q(k)[nq - 5] ?? null : null);
-  v.revenueGrowth = x.rebased ?? (between ? growth(years("revenue")[0], years("revenue")[1]) : growth(t("revenue"), before("revenue"))); v.revenueGrowthQ = quarterGrowth("revenue");
-  v.epsGrowth = notes.includes("EPS does not match profit") ? null : between ? growth(years("epsDiluted")[0], years("epsDiluted")[1]) : growth(t("epsDiluted"), before("epsDiluted")); v.epsGrowthQ = quarterGrowth("epsDiluted");
+  v.revenueGrowth = x.rebased ?? (between ? x.grew?.revenue ?? growth(years("revenue")[0], years("revenue")[1]) : growth(t("revenue"), before("revenue"))); v.revenueGrowthQ = quarterGrowth("revenue");
+  v.epsGrowth = notes.includes("EPS does not match profit") ? null : between ? x.grew?.epsDiluted ?? growth(years("epsDiluted")[0], years("epsDiluted")[1]) : growth(t("epsDiluted"), before("epsDiluted")); v.epsGrowthQ = quarterGrowth("epsDiluted");
   for (const n of [3, 5, 10, 15]) v[`revenueCagr${n}`] = cagr(revenue, n);
   for (const n of [3, 5, 10]) v[`epsCagr${n}`] = cagr(eps, n);
   for (const n of [5, 10]) v[`fcfCagr${n}`] = cagr(fcf, n);

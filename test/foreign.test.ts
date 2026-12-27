@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildForeign, findMentions, parseCover, parseForeignInstance, parseRatio, quantity, ratioFromCover, type Cover } from "../pipeline/foreign.ts";
+import { buildForeign, findMentions, parseCover, parseForeignInstance, parseRatio, quantity, ratioFromCover, upToBalance, type Cover } from "../pipeline/foreign.ts";
 import { parseFx, usdRateAt } from "../pipeline/fx.ts";
 import { ifrsToUs, ownSplits, reportingCurrency } from "../pipeline/ifrs.ts";
 import type { Fact, Facts } from "../pipeline/statements.ts";
@@ -126,4 +126,10 @@ test("exchange rates: turns yen per dollar around, and dollars are always 1", ()
   assert.equal(usdRateAt("USD", "2001-01-01"), 1);
   assert.equal(usdRateAt("XXX", "2020-01-01"), null);
   assert.equal(parseFx({}, false), null);
+});
+
+test("an interim report's figures stop at its balance sheet date", () => {
+  const flow = (start: string, end: string): Fact => ({ start, end, val: 5, form: "6-K", filed: "2026-08-10", fy: null, fp: null, accn: "a" });
+  const { "ifrs-full": kept } = upToBalance({ "ifrs-full": { Assets: tag("EUR", [{ end: "2026-06-30", val: 9, form: "6-K", filed: "2026-08-10", fy: null, fp: null, accn: "a" }]), Revenue: tag("EUR", [flow("2026-01-01", "2026-06-30"), flow("2026-07-01", "2026-08-06")]) } });
+  assert.deepEqual(kept.Revenue.units.EUR.map((f) => f.end), ["2026-06-30"]);
 });

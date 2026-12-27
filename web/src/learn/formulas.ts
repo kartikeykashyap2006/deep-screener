@@ -32,7 +32,7 @@ export const FORMULAS: Record<string, [formula: string, example: string]> = {
   peVs10y: ["Today's P/E ÷ the middle value of its year-end P/Es over the last 10 years, minus 1", "A P/E of 16 against a usual 20 gives -20%. Needs at least six years with a profit."],
   psVs10y: ["Today's P/S ÷ the middle value of its year-end P/S over the last 10 years, minus 1", "A P/S of 6 against a usual 5 gives +20%."],
   magicRank: ["Rank by operating income ÷ enterprise value, plus rank by ROIC, then put in order", "A company that is 10th on one list and 30th on the other scores 40. The lowest total ranks first."],
-  revenueGrowth: ["Revenue of the last 12 months ÷ revenue of the 12 months before, minus 1", "From $100M to $112M is +12%. For companies that report only twice a year, the last two full years are compared."],
+  revenueGrowth: ["Revenue of the last 12 months ÷ revenue of the 12 months before, minus 1", "From $100M to $112M is +12%. For a company without quarterly reports, the last two full years are compared when the 12 months before are not known."],
   revenueGrowthQ: ["Latest quarter's revenue ÷ the same quarter a year earlier, minus 1", "Comparing the same quarter avoids being fooled by a busy season, such as December for shops."],
   revenueCagr3: [back(3, "revenue"), DOUBLE[3]], revenueCagr5: [back(5, "revenue"), DOUBLE[5]], revenueCagr10: [back(10, "revenue"), DOUBLE[10]], revenueCagr15: [back(15, "revenue"), DOUBLE[15]],
   epsGrowth: ["EPS of the last 12 months ÷ EPS of the 12 months before, minus 1", "From $4 to $5 a share is +25%. Not shown when the earlier year was a loss."],

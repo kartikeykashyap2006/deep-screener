@@ -152,6 +152,28 @@ test("quarters go on after a change of year-end", () => {
   assert.equal(new Set(quarterly.labels).size, quarterly.labels.length);
 });
 
+test("a year-end moved by a month: own quarters, and the same months a year before", () => {
+  // As FedEx did: the year ends in December 2025, then January is a leftover before quarters that end in April.
+  const list = [...flows(1).filter((f) => f.end < "2026"),
+    fact("2026-01-01", "2026-04-30", 90, "10-Q", "2026-06-01", 2026), fact("2026-02-01", "2026-04-30", 70, "10-Q", "2026-06-01", 2026),
+    fact("2025-01-01", "2025-04-30", 30, "10-Q", "2026-06-01", 2026), fact("2025-02-01", "2025-04-30", 24, "10-Q", "2026-06-01", 2026)];
+  const { quarterly, ttm } = buildStatements({ Revenues: usd(list), NetIncomeLoss: usd(list) }, [])!;
+  assert.deepEqual(quarterly.ends, ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31", "2026-04-30"]);
+  assert.deepEqual(quarterly.rows.netIncome, [20, 30, 40, 50, 70]);
+  assert.equal(ttm.rows.netIncome[0], 140 + 90 - 30);
+});
+test("the 12 months before, for a company with half-years only", () => {
+  const half = (y: number, val: number) => fact(`${y}-01-01`, `${y}-06-30`, val, "10-Q", `${y}-08-01`, y), full = (y: number, val: number) => fact(`${y}-01-01`, `${y}-12-31`, val, "10-K", `${y + 1}-02-01`, y);
+  const list = [half(2024, 45), full(2024, 100), half(2025, 50), full(2025, 120), half(2026, 90)];
+  const { ttm, before } = buildStatements({ Revenues: usd(list), NetIncomeLoss: usd(list) }, [])!;
+  assert.deepEqual([ttm.rows.revenue[0], before.revenue[0]], [160, 105]);
+});
+test("no quarter with less than nothing spent", () => {
+  const spent = flows(1).map((f) => (f.end === "2025-09-30" ? { ...f, val: 45 } : f)); // restated after a sale, below the half-year
+  const { quarterly } = buildStatements({ ...facts, PaymentsToAcquirePropertyPlantAndEquipment: usd(spent) }, [])!;
+  assert.deepEqual(quarterly.rows.capex.slice(0, 3), [20, 30, null]);
+});
+
 test("profit before interest and tax is worked out when no operating income is filed", () => {
   const { ttm, annual } = buildStatements({ Revenues: usd(flows(10)), NetIncomeLoss: usd(flows(1)), IncomeLossFromContinuingOperationsBeforeIncomeTaxes: usd(flows(3)), InterestIncomeExpenseNonoperatingNet: usd(flows(-0.5)), DepreciationDepletionAndAmortization: usd(flows(1)) }, [])!;
   const before = annual.rows.pretaxIncome[1]!;

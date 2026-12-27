@@ -16,7 +16,7 @@ import { buildStatements, countedOn, currentShares, type Facts, type Split } fro
 
 export const RAW = "data/raw";
 export type Listed = { cik: number; name: string; symbol: string; exchange: string; aliases: string[]; sic: string; industry: string; form?: string };
-type Built = { annual: Table; quarterly: Table; ttm: Table; shares: Value; currency?: string; usdRate?: Value; adrRatio?: Value; notes?: string[]; rebased?: number };
+type Built = { annual: Table; quarterly: Table; ttm: Table; shares: Value; currency?: string; usdRate?: Value; adrRatio?: Value; notes?: string[]; rebased?: number; grew?: Record<string, number> };
 export type Result = Output & { company: Company; latest: string };
 /** A company we can't show, with the kind of reason. */
 export class Skip extends Error {}
@@ -165,7 +165,7 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
     ...(abroad && { currency: built.currency, ...(built.usdRate ? { usdRate: built.usdRate } : {}) }), ...(built.adrRatio !== undefined && { adrRatio: built.adrRatio }),
     ...(built.notes?.length && { notes: built.notes }),
   };
-  const out = computeMetrics({ annual, quarterly, ttm, shares: built.shares, sector, isBank: bank, usdRate: abroad ? built.usdRate : 1, adrRatio: built.adrRatio, rebased: built.rebased, ...prices, market, today });
+  const out = computeMetrics({ annual, quarterly, ttm, shares: built.shares, sector, isBank: bank, usdRate: abroad ? built.usdRate : 1, adrRatio: built.adrRatio, rebased: built.rebased, grew: built.grew, ...prices, market, today });
   // Many ordinary companies file interest earned less interest paid under the name a bank uses for its main income.
   if (sector !== "Financials" && sector !== "Real Estate") for (const t of [annual, quarterly, ttm]) { delete t.rows.netInterestIncome; delete t.rows.nonInterestIncome; }
   // The stock page and the screener must agree on debt and profit, also where they had to be worked out.

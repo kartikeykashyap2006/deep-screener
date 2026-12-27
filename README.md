@@ -45,7 +45,7 @@ The hard part is the pipeline. Companies label the same figure differently and c
 - maps many SEC labels to one line per statement, and lets later restatements replace earlier figures
 - works out quarters that are only reported as year-to-date, including the fourth, which is never reported alone
 - puts per-share figures on today's share basis after stock splits
-- reads recent reports directly when the SEC's combined file is missing them
+- reads recent reports directly when the SEC's combined file is missing them, as it is for most foreign half-year reports
 - links companies that changed legal entity to their earlier history
 - takes a year, its quarters and the last 12 months from the same filed line, so that they add up
 - shows the same figure on a company page as in the screener table, checked for all companies
@@ -76,7 +76,7 @@ It fits Cloudflare's free plan:
 
 - SEC data in this format starts around 2009, with comparison years back to about 2007.
 - A missing figure shows as a dash, never as zero. Not every company reports every line.
-- Most foreign companies report once a year, so they have no quarterly view.
+- Most foreign companies report once or twice a year, so they have no quarterly view. Their last 12 months include the newest half-year report.
 - Fund holdings are published weeks to months late.
 - Prices in the screener are from the last data update. Company pages show live prices.
 - Price data is for personal use, so the app sits behind a password.

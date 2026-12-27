@@ -117,7 +117,13 @@ export function findYears(facts: Facts): Year[] {
   for (const f of interim) newest.set(f.accn, Math.max(newest.get(f.accn) ?? 0, day(f.end)));
   for (const f of interim) {
     const end = day(f.end), top = newest.get(f.accn)!;
-    if (end === top || near(top - end, 364, 8)) quarterEnds.add(end);
+    if (end === top) quarterEnds.add(end);
+  }
+  // Last year's quarter, from this year's report. FedEx moved its year-end by a month, and then compares with months
+  // it never reported as a quarter: the quarter it did report stays.
+  for (const f of interim) {
+    const end = day(f.end), top = newest.get(f.accn)!;
+    if (near(top - end, 364, 8) && ![...quarterEnds].some((q) => q !== end && near(q, end, 45))) quarterEnds.add(end);
   }
   let last = years.at(-1)!;
   const spans = years.map((y) => ({ ...y, open: false, stub: false }));
@@ -156,6 +162,12 @@ function firstYear(interim: Fact[]): Year[] {
 /** `known`: the year-to-date figure as it stood when the full year was filed, before any later restatement. */
 type Series = { year: Value[]; quarter: Value[][]; toDate: Value[][]; known: Value[][] };
 
+/** The day a year before a quarter's end, where last year's quarter ended on another day because the year-end moved. */
+function yearBefore(years: Year[], i: number, q: number): number | null {
+  const now = years[i]?.quarters[q], then = years[i - 1]?.quarters[q];
+  return now && then && years[i].open && !years[i - 1].stub && !near(now - then, 364, 20) && near(now - then, 364, 60) ? now - 365 : null;
+}
+
 function flowSeries(spans: Span[], years: Year[], average: boolean, asRestated?: Set<number>): Series {
   const find = (start: number, end: number) => spans.find((s) => near(s.end, end, 3) && near(s.start, start, 5));
   const at = (start: number, end: number) => find(start, end)?.val ?? null;
@@ -171,6 +183,9 @@ function flowSeries(spans: Span[], years: Year[], average: boolean, asRestated?:
       // A nine-month year has only two quarters before its last one.
       const j = ends.findLastIndex((x, k) => k < i && x !== null), before = j < 0 ? y.start - 1 : ends[j]!;
       if (j !== i - 1 && (e - before < 75 || e - before > 105)) return null;
+      // A quarter that comes with the leftover month of a moved year-end. Only its own three months belong here.
+      const moved = j < 0 && e - before > 116 ? spans.find((s) => near(s.end, e, 3) && near(s.end - s.start, 91, 8)) : undefined;
+      if (moved || (j < 0 && e - before > 120)) return moved?.val ?? null;
       const direct = at(before + 1, e);
       // U-Haul filed a loss without its minus sign. The year-to-date figures show which way it went.
       if (direct && !average && j >= 0 && toDate[i] !== null && toDate[j] !== null && alike(direct, toDate[j]! - toDate[i]!)) return -direct;
@@ -180,7 +195,7 @@ function flowSeries(spans: Span[], years: Year[], average: boolean, asRestated?:
     });
     year.push(full);
     quarter.push(q);
-    sofar.push(toDate); known.push(then);
+    sofar.push(toDate); known.push(then.map((v, i) => { const e = i < 3 ? yearBefore(years, n + 1, i) : null; return e === null ? v : at(y.start, e); }));
   }
   return { year, quarter, toDate: sofar, known };
 }
@@ -503,6 +518,9 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
     all[name] = resolve(item, (tag) => balanceSeries(readTag(facts, tag, item, splits), years));
   }
 
+  // Less than nothing spent or paid in a quarter only comes from subtracting reports drawn up in different ways.
+  for (const name of ["capex", "dividendsPaid"]) for (const q of all[name]?.quarter ?? []) q.forEach((v, k) => { if (v !== null && v < 0) q[k] = null; });
+
   const closed = years.map((y, i) => ({ y, i })).filter(({ y }) => !y.open && !y.stub);
   const annual: Table = { labels: closed.map(({ y }) => `FY ${y.label}`), ends: closed.map(({ y }) => iso(y.end)), rows: {} };
   let cells: { label: string; end: number; i: number; q: number }[] = [];
@@ -522,7 +540,9 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
   // Trailing 12 months: last year + this year so far - the same months last year. Adding four
   // quarters is the fallback (and the norm for EPS). Balances are simply the latest ones.
   const four = cells.slice(-4);
-  const joined = four.length === 4 && near(four[3].end - four[0].end, 273, 20);
+  const apart = four.length === 4 ? four[3].end - four[0].end : 0, joined = near(apart, 273, 20);
+  // Four full quarters with a month between them, where the year-end moved (Aehr). Only when nothing better is there.
+  const gap = !joined && apart > 252 && apart < 306;
   const ttm: Table = { labels: ["TTM"], ends: [iso(cells.at(-1)?.end ?? closed.at(-1)!.y.end)], rows: {} };
   const atYearEnd = !cells.length || cells.at(-1)!.end <= closed.at(-1)!.y.end;
   // Sales restated by over 5% since last year: the last 12 months can't be compared with the 12 before,
@@ -531,10 +551,14 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
   if (!atYearEnd) {
     const { i, q: n } = cells.at(-1)!, s = all.revenue, first = i > 0 ? s.toDate[i - 1][n] : null, now = s.toDate[i][n];
     const firstFiled = i > 0 && years[i].open ? firstReported(FLOWS.revenue, facts, splits, years)[i - 1][n] : null;
-    if (first && now !== null && firstFiled && !near(firstFiled / first, 1, 0.05)) rebased = now / first - 1;
+    if (yearBefore(years, i, n) !== null) { const before = i > 0 ? s.known[i - 1][n] : null; if (before && now !== null) rebased = now / before - 1; }
+    else if (first && now !== null && firstFiled && !near(firstFiled / first, 1, 0.05)) rebased = now / first - 1;
   }
+  // The 12 months before those, worked out the same way. Needed where there are no quarters to add up.
+  const before: Record<string, Value[]> = {};
   for (const name of Object.keys(all)) {
     const q = quarterly.rows[name].slice(-4);
+    before[name] = [null];
     if (atYearEnd) ttm.rows[name] = [annual.rows[name].at(-1) ?? null];
     else if (name in BALANCES || FLOWS[name]?.average) ttm.rows[name] = [q.at(-1) ?? null];
     else {
@@ -542,6 +566,9 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
       const roll = (s: Series) => total([s.year[i - 1], s.toDate[i][n], s.known[i - 1][n] === null ? null : -s.known[i - 1][n]!]);
       // All three figures from one label where possible. A short year (AnaptysBio) is no full year to start from.
       const usable = i > 0 && years[i].open && !years[i - 1].stub;
+      if (usable && i > 1 && !years[i - 2].stub && !asRestated.has(i - 1) && !asRestated.has(i - 2)) {
+        before[name] = [total([s.year[i - 2], s.known[i - 1][n], s.known[i - 2][n] === null ? null : -s.known[i - 2][n]!])];
+      }
       const viaYear = usable ? first((labels[name] ?? []).filter((o) => alike(o.year[i - 1], s.year[i - 1])).map(roll)) ?? roll(s) : null;
       const viaQuarters = joined ? total(q) : null;
       // Sales below zero means the label changed between the reports being combined.
@@ -555,9 +582,10 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
       const parts = i > 0 ? total(s.quarter[i - 1]) : null, full = i > 0 ? s.year[i - 1] : null;
       const fits = name !== "revenue" && rebased === undefined && viaQuarters !== null && parts !== null && full !== null && Math.abs(parts - full) <= 0.005 * Math.max(...s.quarter[i - 1].map((v) => Math.abs(v!)));
       ttm.rows[name] = [FLOWS[name].unit === "perShare" || fits ? viaQuarters ?? viaYear : sane(viaYear) ?? sane(viaQuarters)];
+      if (gap) ttm.rows[name][0] ??= sane(total(q));
     }
   }
-  for (const t of [annual, quarterly, ttm]) derive(t.rows, isBank, lender || isBank);
+  for (const rows of [annual.rows, quarterly.rows, ttm.rows, before]) derive(rows, isBank, lender || isBank);
 
   // Drop leading periods that hold almost nothing.
   for (const t of [annual, quarterly]) {
@@ -566,7 +594,7 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
       for (const r of Object.values(t.rows)) r.shift();
     }
   }
-  return { annual, quarterly, ttm, ...(rebased !== undefined && { rebased }) };
+  return { annual, quarterly, ttm, before, ...(rebased !== undefined && { rebased }) };
 }
 
 /** The date of the newest share count in the SEC's combined file. */
