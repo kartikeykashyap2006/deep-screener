@@ -52,6 +52,8 @@ async function answer(request: Request, env: Env): Promise<Response> {
   const res = await env.ASSETS.fetch(request);
   // A missing data file would otherwise come back as the app's own page.
   if (path.startsWith("/data/") && !res.headers.get("Content-Type")?.includes("json")) return json({ error: "Not found" }, 404);
+  // The same for a file of an older version. Kept for a year as a script, that page would leave the app blank.
+  if (path.startsWith("/assets/") && res.headers.get("Content-Type")?.includes("html")) return new Response("Not found", { status: 404, headers: PRIVATE });
   const out = new Response(res.body, res);
   for (const [k, v] of Object.entries(PRIVATE)) if (k !== "Cache-Control") out.headers.set(k, v);
   out.headers.set("Cache-Control", path.startsWith("/assets/") ? "private, max-age=31536000, immutable" : "private, no-cache");

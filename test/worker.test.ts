@@ -48,6 +48,8 @@ test("rejects bad ranges and tickers, and unknown data files", async () => {
   assert.equal((await get("/api/chart/NVDA?range=2D")).status, 400);
   assert.equal((await get("/api/quote/..%2Fx")).status, 404);
   assert.equal((await get("/data/companies/NOPE.json")).status, 404);
+  const old = await get("/assets/index-old.js"); // a file of an older version must not be kept as a script
+  assert.equal(old.status, 404); assert.equal(old.headers.get("Cache-Control"), "no-store");
 });
 test("the one-day chart ends on the closing price, unless the bars are old", () => {
   const day = (time: number) => toChart("1D", { meta: { regularMarketPrice: 7.5, regularMarketTime: time }, timestamp: [1000, 1120], indicators: { quote: [{ close: [5, 7] }] } }).points.at(-1)![1];
