@@ -1,0 +1,35 @@
+:root { --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; } }
+:root[data-theme="dark"] { --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; }
+.ch-main { --c: var(--brand); } .ch-1 { --c: var(--s1); } .ch-2 { --c: var(--s2); } .ch-3 { --c: var(--s3); } .ch-4 { --c: var(--s4); } .ch-5 { --c: var(--s5); } .ch-6 { --c: var(--s6); }
+
+.ch-plot { transition: opacity 0.15s; } .ch-waiting { opacity: 0.5; }
+.ch-line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .ch-thin { stroke-width: 1.5; }
+.ch-dot { fill: var(--c); } .ch-ring { stroke: var(--bg); stroke-width: 2; }
+.ch-rose path, .ch-rose rect { stroke: var(--up); } .ch-rose rect { fill: var(--bg); } .ch-fell path, .ch-fell rect { stroke: var(--down); fill: var(--down); }
+.ch-volume { fill: var(--dim); opacity: 0.6; }
+svg .ch-name { fill: var(--ink); font-weight: 600; } svg .ch-inside { paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
+.ch-mark { fill: var(--bg); stroke: var(--dim); stroke-width: 1.2; } svg .ch-mark-text { font-size: 9px; font-weight: 700; }
+
+.ch-readout { min-height: 3.1em; } .ch-readout > p { min-height: 1.55em; } .ch-readout b { font-size: 1.1rem; }
+.ch-readout .ch-more { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 0.875rem; color: var(--dim); } .ch-more b { font-size: inherit; font-weight: 600; color: var(--ink); }
+.ch-quiet { visibility: hidden; }
+.ch-swatch { display: inline-block; width: 14px; height: 3px; margin-right: 6px; border-radius: 2px; background: var(--c); vertical-align: middle; }
+
+.ch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 12px; }
+.ch-bar .segments { flex: 0 1 auto; } .ch-tools { position: relative; display: flex; gap: 8px; margin-left: auto; }
+.ch-tools > button { min-height: 40px; } .ch-tools path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .ch-tools > button:last-of-type { padding: 6px 10px; }
+.ch-menu { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: grid; gap: 14px; width: min(340px, calc(100vw - 32px)); max-height: min(560px, 70vh); padding: 16px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.22); }
+.ch-menu h3 { margin: 0 0 6px; font-size: 0.95rem; } .ch-menu .segments { width: max-content; }
+.ch-option { display: grid; grid-template-columns: 20px 1fr; gap: 0 10px; align-items: center; min-height: 44px; padding: 5px 0; cursor: pointer; } .ch-option input { width: 18px; height: 18px; accent-color: var(--brand); }
+.ch-option small { grid-column: 2; color: var(--dim); font-size: 0.8125rem; line-height: 1.35; } .ch-option:has(input:disabled) { color: var(--dim); cursor: default; }
+.ch-menu .picker ul { position: static; margin-top: 4px; box-shadow: none; }
+.ch-chips { display: flex; flex-wrap: wrap; gap: 6px; } .ch-chips:not(:empty) { margin-bottom: 10px; } .ch-menu .ch-chips { margin: 8px 0 0; }
+.ch-chip { display: inline-flex; align-items: center; min-height: 36px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 18px; background: var(--bg); font-size: 0.9rem; } button.ch-chip:hover { background: var(--raised); } .ch-chip i { margin-left: 8px; color: var(--dim); font-style: normal; }
+.ch-key { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 0; font-size: 0.875rem; color: var(--dim); }
+.ch-full { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 16px; border: 0; background: var(--bg); color: var(--ink); overflow-y: auto; } .ch-full::backdrop { background: var(--bg); }
+.ch-full h2 { margin-bottom: 10px; }
+@media (max-width: 640px) {
+  .ch-bar .segments { order: 2; flex: 1 0 100%; } .ch-bar .segments button { flex: 1; min-height: 40px; padding-inline: 4px; } .ch-tools { width: 100%; } .ch-tools > button { min-height: 44px; } .ch-tools > button:last-of-type { margin-left: auto; }
+  .ch-menu { right: auto; left: 0; } .ch-chip { min-height: 44px; border-radius: 22px; }
+}

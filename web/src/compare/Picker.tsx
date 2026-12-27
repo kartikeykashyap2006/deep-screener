@@ -1,0 +1,57 @@
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { EtfEntry, IndexEntry } from "../../../shared/types.ts";
+import { useJson } from "../data.ts";
+import { match } from "../Search.tsx";
+import "./picker.css";
+
+/** Every company and fund we can name. Funds may be missing, which is fine. */
+export function useCatalog(): IndexEntry[] {
+  const { data: companies } = useJson<IndexEntry[]>("/data/index.json");
+  const { data: funds } = useJson<EtfEntry[]>("/data/etfs.json");
+  return useMemo(() => {
+    const list = companies ?? [], known = new Set(list.map((c) => c.symbol));
+    const extra = (Array.isArray(funds) ? funds : []).filter((f) => !known.has(f.symbol));
+    return [...list, ...extra.map((f): IndexEntry => ({ symbol: f.symbol, name: f.name, aliases: [], industry: "", years: 0, kind: "etf" }))];
+  }, [companies, funds]);
+}
+export const stockUrl = (catalog: IndexEntry[], symbol: string) => {
+  const entry = catalog.find((c) => c.symbol === symbol || c.aliases.includes(symbol));
+  return `/${entry && entry.kind !== "etf" ? "stock" : "etf"}/${symbol}`;
+};
+
+/** Search box that hands back a ticker instead of opening a page. With `any`, a ticker we don't list can be used too. */
+export function Picker({ catalog, onPick, label, placeholder = "Add a company or ticker", exclude = [], any, disabled }: { catalog: IndexEntry[]; onPick: (symbol: string) => void; label: string; placeholder?: string; exclude?: string[]; any?: boolean; disabled?: boolean }) {
+  const [text, setText] = useState(""), [open, setOpen] = useState(false), [at, setAt] = useState(0), id = useId(), list = useRef<HTMLUListElement>(null);
+  const found: { symbol: string; name: string }[] = useMemo(() => {
+    const hits = match(catalog, text).filter((c) => !exclude.includes(c.symbol)).slice(0, 7), typed = text.trim().toUpperCase().replace(".", "-");
+    const known = exclude.includes(typed) || catalog.some((c) => c.symbol === typed || c.aliases.includes(typed));
+    if (!any || known || !/^[A-Z][A-Z0-9-]{0,9}$/.test(typed)) return hits;
+    // Goes first when nothing we list really starts with what was typed.
+    const own = { symbol: typed, name: "Use this ticker as typed" }, near = hits.some((c) => c.symbol.startsWith(typed) || c.name.toUpperCase().split(/\W+/).some((w) => w.startsWith(typed)));
+    return near ? [...hits, own] : [own, ...hits];
+  }, [catalog, text, any, exclude.join()]);
+  useEffect(() => { list.current?.children[at]?.scrollIntoView({ block: "nearest" }); }, [at]);
+  const pick = (symbol?: string) => { if (symbol) { setText(""); setAt(0); onPick(symbol); } };
+  const key = (e: KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setAt((n) => (n + (e.key === "ArrowDown" ? 1 : -1) + found.length) % (found.length || 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); pick(found[at]?.symbol); }
+    else if (e.key === "Escape" && show) { e.stopPropagation(); e.preventDefault(); setOpen(false); }
+  };
+  const show = open && text.trim() !== "";
+  return (
+    <div className="picker">
+      <input type="search" role="combobox" aria-label={label} aria-expanded={show} aria-controls={id} aria-activedescendant={show && found[at] ? `${id}-${at}` : undefined}
+        placeholder={placeholder} autoComplete="off" autoCapitalize="characters" spellCheck={false} disabled={disabled} value={text} onKeyDown={key}
+        onChange={(e) => { setText(e.target.value); setOpen(true); setAt(0); }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} />
+      {show && (
+        <ul id={id} ref={list} role="listbox" aria-label="Matches">
+          {found.map((c, i) => (
+            // mousedown is held back so the box keeps its focus; a click still works after scrolling on a phone.
+            <li key={c.symbol} id={`${id}-${i}`} role="option" aria-selected={i === at} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(c.symbol)}><b>{c.symbol}</b><span>{c.name}</span></li>
+          ))}
+          {!found.length && <li className="none">No match</li>}
+        </ul>
+      )}
+    </div>
+  );
+}

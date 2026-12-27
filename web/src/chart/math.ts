@@ -1,0 +1,78 @@
+// The arithmetic behind the charts, kept apart from drawing so it can be tested.
+import type { Candles, Range, Value } from "../../../shared/types.ts";
+
+/** Plain average of the last n values. Empty until there are n of them. */
+export function sma(values: Value[], n: number): Value[] {
+  let sum = 0, held = 0;
+  return values.map((v, i) => {
+    if (v !== null) { sum += v; held++; }
+    const gone = i >= n ? values[i - n] : null;
+    if (gone !== null) { sum -= gone; held--; }
+    return i >= n - 1 && held === n ? sum / n : null;
+  });
+}
+
+/** Relative strength index with Wilder's smoothing, 0 to 100. */
+export function rsi(values: number[], n = 14): Value[] {
+  let up = 0, down = 0;
+  return values.map((v, i) => {
+    if (!i) return null;
+    const step = v - values[i - 1], u = Math.max(0, step), d = Math.max(0, -step);
+    if (i <= n) { up += u / n; down += d / n; } else { up = (up * (n - 1) + u) / n; down = (down * (n - 1) + d) / n; }
+    return i < n ? null : up + down === 0 ? 50 : (100 * up) / (up + down);
+  });
+}
+
+/** Another series' value at each time: the last one known before the next point begins. Both lists run oldest first. */
+export function alignTo(times: number[], t: number[], values: Value[]): Value[] {
+  let j = -1;
+  return times.map((_, i) => {
+    const end = times[i + 1] ?? Infinity;
+    while (j + 1 < t.length && t[j + 1] < end) j++;
+    return j < 0 ? null : values[j];
+  });
+}
+
+/** First position where every series has a value, or -1. */
+export const commonStart = (series: Value[][]) => (series[0] ?? []).findIndex((_, i) => series.every((s) => (s[i] ?? 0) > 0));
+/** Change since the first value: 0.25 is 25% up. */
+export const rebase = (values: Value[]): Value[] => { const base = values[0]; return values.map((v) => (v === null || !base ? null : v / base - 1)); };
+
+/** Joins every k bars into one, so candles stay wide enough to see. */
+export function bundle(c: Candles, k: number): Candles {
+  if (k <= 1) return c;
+  const out: Candles = { symbol: c.symbol, interval: c.interval, t: [], o: [], h: [], l: [], c: [], v: [] };
+  for (let i = 0; i < c.t.length; i += k) {
+    const end = Math.min(i + k, c.t.length);
+    out.t.push(c.t[i]); out.o.push(c.o[i]); out.c.push(c.c[end - 1]);
+    out.h.push(Math.max(...c.h.slice(i, end))); out.l.push(Math.min(...c.l.slice(i, end)));
+    out.v.push(c.v.slice(i, end).reduce((a, b) => a + (b ?? 0), 0));
+  }
+  return out;
+}
+
+export function logTicks(low: number, high: number, most = 6): number[] {
+  let marks: number[] = [];
+  for (let p = Math.floor(Math.log10(low)); p <= Math.log10(high); p++) for (const n of [1, 2, 5]) { const v = Number((n * 10 ** p).toPrecision(3)); if (v >= low && v <= high) marks.push(v); }
+  while (marks.length > most) marks = marks.filter((_, i) => i % 2 === 0);
+  return marks;
+}
+
+/** Moves labels apart so they don't overlap, keeping their order and staying between top and bottom. */
+export function spread(at: number[], gap: number, top: number, bottom: number): number[] {
+  const order = at.map((_, i) => i).sort((a, b) => at[a] - at[b]), out = [...at];
+  let edge = top;
+  for (const i of order) { out[i] = Math.max(out[i], edge); edge = out[i] + gap; }
+  edge = bottom;
+  for (const i of [...order].reverse()) { out[i] = Math.min(out[i], edge); edge = out[i] - gap; }
+  return out;
+}
+
+/** Writes a time the way a range needs it: short for the axis, full for the readout. Always New York time. */
+export function dateLabel(range: Range) {
+  const intraday = range === "1D" || range === "5D";
+  const format = (o: Intl.DateTimeFormatOptions) => { const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", ...o }); return (t: number) => f.format(t * 1000); };
+  const full = format({ month: "short", year: "numeric", ...(range !== "MAX" && { day: "numeric" }), ...(intraday && { hour: "numeric", minute: "2-digit" }) });
+  const brief = format(range === "1D" ? { hour: "numeric", minute: "2-digit" } : range === "MAX" ? { year: "numeric" } : range === "5Y" || range === "1Y" ? { month: "short", year: "2-digit" } : { month: "short", day: "numeric" });
+  return (t: number, long = false) => (long ? full(t) : brief(t));
+}

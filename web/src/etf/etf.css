@@ -1,0 +1,47 @@
+.etf-filters { display: flex; flex-wrap: wrap; gap: 10px 12px; margin-bottom: 14px; }
+.etf-filters label > span { display: block; color: var(--dim); font-size: 0.8rem; }
+.etf-find { flex: 1 1 280px; } .etf-find input, .etf-search { width: 100%; min-height: 44px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); font-size: 16px; }
+.etf-choice select { width: 100%; max-width: 230px; min-height: 44px; font-size: 16px; } .etf-choice.on select { border-color: var(--brand); background: var(--tint); }
+.etf-sort { display: none; }
+.etf-count { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 44px; } .etf-save { margin-left: auto; }
+.etf-note { margin: 10px 0 14px; padding: 10px 14px; background: var(--raised); border-radius: 8px; max-width: 80ch; }
+.etf-foot { margin-top: 24px; max-width: 90ch; } .etf-gap { margin-top: 14px; }
+.etf-more { display: block; min-height: 44px; margin: 14px auto 0; }
+
+.etf-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.etf-table th, .etf-table td { padding: 8px 0 8px 16px; text-align: left; border-bottom: 1px solid var(--line); font-weight: 400; }
+.etf-table tr > :first-child { padding-left: 0; } .etf-table .num { text-align: right; white-space: nowrap; }
+.etf-table thead th { color: var(--dim); font-size: 0.875rem; font-weight: 500; white-space: nowrap; } .etf-table thead button { min-height: 32px; padding: 2px 0; border: 0; background: none; font-weight: 500; } .etf-table thead button:hover, .etf-table [aria-sort] button { color: var(--ink); }
+.etf-table tbody tr:hover > * { background: var(--raised); } .etf-kind { color: var(--dim); font-size: 0.9rem; }
+.etf-who { display: flex; align-items: center; gap: 6px; } .etf-who a { min-width: 0; color: var(--ink); } .etf-who b { display: block; color: var(--brand); } .etf-who a span { display: block; color: var(--dim); font-size: 0.875rem; }
+
+.etf-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; align-items: start; } .etf-title > p { grid-column: 1 / -1; }
+.etf-button { display: inline-flex; align-items: center; min-height: 38px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); } .etf-button:hover { background: var(--raised); text-decoration: none; }
+.etf-front { display: grid; gap: 24px 40px; } .etf-front > * { min-width: 0; } .etf-front dd small { display: block; color: var(--dim); font-weight: 400; }
+.etf-section { margin-top: 40px; } .etf-section h3 { margin: 0 0 8px; font-size: 1rem; }
+.etf-two, .etf-stack { display: grid; gap: 28px 40px; align-content: start; } .etf-two > *, .etf-stack > * { min-width: 0; }
+.etf-parts ul, .etf-ten { margin: 0; padding: 0; list-style: none; } .etf-parts > button { margin-top: 8px; }
+.etf-parts li, .etf-ten li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 5px 0; } .etf-parts li b, .etf-ten li > b { font-weight: 600; }
+.etf-parts li > i, .etf-ten li > i { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--raised); } .etf-parts li i i, .etf-ten li i i { display: block; height: 100%; min-width: 2px; border-radius: 3px; background: var(--brand); }
+.etf-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; color: var(--ink); } .etf-name b { flex: none; min-width: 3.6em; } a.etf-name b { color: var(--brand); } .etf-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.etf-looks { display: grid; gap: 12px; margin: 14px 0 10px; } .etf-looks b { display: block; font-size: 1.6rem; line-height: 1.3; } .etf-looks small { color: var(--dim); }
+.etf-pick { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; } .etf-pick button { min-height: 44px; } .etf-search { flex: 0 1 320px; }
+.etf-big { margin: 14px 0 4px; font-size: 1.1rem; } .etf-big b { font-size: 2rem; margin-right: 4px; }
+.etf-shared, .etf-held { table-layout: fixed; } .etf-shared { max-width: 760px; margin: 14px 0; } .etf-shared th.num, .etf-shared td.num { width: 90px; }
+.etf-held th.num { width: 120px; } .etf-held th.etf-kind { width: 24%; }
+
+@media (min-width: 620px) { .etf-looks { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 900px) { .etf-two { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 1080px) { .etf-front { grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); } }
+@media (max-width: 640px) {
+  .etf-filters { display: grid; grid-template-columns: 1fr 1fr; } .etf-find { grid-column: 1 / -1; } .etf-choice select { max-width: none; } .etf-sort { display: block; }
+  .etf-count button { min-height: 44px; }
+  .etf-page .star, .etf-who .star { min-width: 44px; min-height: 44px; } .etf-button { min-height: 44px; }
+  .etf-parts > button { min-height: 44px; } .etf-name { min-height: 34px; align-items: center; } .etf-ten .etf-name span, .etf-held .etf-name span { white-space: normal; }
+  .etf-kind { display: none; }
+  /* Each fund becomes a small card: name first, then its figures with labels. */
+  .etf-scroll .etf-table, .etf-scroll tbody { display: block; } .etf-scroll thead { display: none; }
+  .etf-scroll tr { display: grid; grid-template-columns: 1.3fr 1fr 1fr 0.8fr; gap: 2px 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .etf-scroll tr > * { padding: 0; border: 0; } .etf-scroll tr > th { grid-column: 1 / -1; } .etf-scroll td.num { text-align: left; } .etf-scroll td[data-label="Holdings"] { display: none; }
+  .etf-scroll td::before { content: attr(data-label); display: block; color: var(--dim); font-size: 0.75rem; }
+}

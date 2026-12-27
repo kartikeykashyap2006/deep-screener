@@ -1,0 +1,38 @@
+/* Shades run n4 (strongest fall) to p4 (strongest rise). Letters on each keep at least 4.5:1 contrast. */
+.hm {
+  --zero: light-dark(#e3e3ea, #3b3b46); --faint: light-dark(#191922, #fff); --solid: #fff; --strong: light-dark(#fff, #14121f);
+  --p1: light-dark(#cbe8cf, #2c4a34); --p2: light-dark(#93d09b, #29653a); --p3: light-dark(#26803a, #22813b); --p4: light-dark(#0f5a21, #4cc465);
+  --n1: light-dark(#f7d3d1, #55333a); --n2: light-dark(#f0a5a2, #7f3639); --n3: light-dark(#c23636, #b83c3d); --n4: light-dark(#871a1d, #f58583);
+}
+.hm-blue {
+  --p1: light-dark(#d0e1f7, #2d4059); --p2: light-dark(#95bdec, #2a5488); --p3: light-dark(#2a68b8, #2c69b8); --p4: light-dark(#143f78, #82b7f6);
+  --n1: light-dark(#fbdcc4, #523a27); --n2: light-dark(#f4b57f, #784819); --n3: light-dark(#ad5410, #a35612); --n4: light-dark(#743300, #f3a75c);
+}
+.hm .zero { --fill: var(--zero); --text: var(--faint); } .hm .none { --fill: var(--raised); --text: var(--dim); }
+.hm .p1 { --fill: var(--p1); --text: var(--faint); } .hm .p2 { --fill: var(--p2); --text: var(--faint); } .hm .p3 { --fill: var(--p3); --text: var(--solid); } .hm .p4 { --fill: var(--p4); --text: var(--strong); }
+.hm .n1 { --fill: var(--n1); --text: var(--faint); } .hm .n2 { --fill: var(--n2); --text: var(--faint); } .hm .n3 { --fill: var(--n3); --text: var(--solid); } .hm .n4 { --fill: var(--n4); --text: var(--strong); }
+
+.hm-map { position: relative; } .hm-map svg { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.hm-map rect.cell { fill: var(--fill); stroke: var(--bg); stroke-width: 1; } .hm-map .cell-text { fill: var(--text); text-anchor: middle; pointer-events: none; } .hm-map .cell-text.name { font-weight: 650; }
+.hm-map [data-i], .hm-map [data-group] { cursor: pointer; } .hm-map text.head { fill: var(--ink); font-weight: 600; font-size: 12.5px; } .hm-map text.sub { font-size: 11px; } .hm-map g[data-group]:hover text.head { text-decoration: underline; }
+.hm-map rect.back { fill: transparent; }
+.hm-ring { position: absolute; pointer-events: none; border: 2px solid var(--ink); border-radius: 2px; }
+.hm-card { position: absolute; z-index: 8; width: 270px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.2); font-size: 0.875rem; }
+.hm-card.passive { pointer-events: none; } .hm-card dl div { padding: 4px 0; border: 0; } .hm-card dl { margin: 8px 0 0; } .hm-card .spark { margin-top: 8px; }
+.hm-card .hm-go { display: flex; gap: 8px; margin-top: 10px; } .hm-card .hm-go a { flex: 1; min-height: 44px; display: grid; place-items: center; border-radius: 6px; } .hm-card .hm-go button { min-height: 44px; }
+
+.hm-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 14px 0; } .hm-legend ol { display: flex; margin: 0; padding: 0; list-style: none; }
+.hm-legend li { display: grid; place-items: center; width: 52px; height: 26px; background: var(--fill); color: var(--text); font-size: 0.75rem; } .hm-legend li:first-child { border-radius: 5px 0 0 5px; } .hm-legend li:last-child { border-radius: 0 5px 5px 0; }
+.hm-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; margin-bottom: 14px; }
+.hm-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 14px; } .hm-controls label { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: 0.875rem; } .hm-controls select { color: var(--ink); font-size: 1rem; }
+.hm-back { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 12px; }
+.hm-chip { display: inline-block; min-width: 72px; padding: 2px 8px; border-radius: 5px; background: var(--fill); color: var(--text); text-align: right; font-size: 0.875rem; font-weight: 600; }
+.hm-list { list-style: none; margin: 0; padding: 0; } .hm-list li > a { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 2px; border-bottom: 1px solid var(--line); color: var(--ink); } .hm-list li > a:hover { background: var(--raised); text-decoration: none; }
+.hm-list b { flex: 0 0 62px; } .hm-list .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hm-list .cap { color: var(--dim); font-size: 0.875rem; }
+.hm-listhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 22px 0 6px; }
+@media (max-width: 640px) {
+  .hm-legend ol { width: 100%; } .hm-legend li { flex: 1; width: auto; height: 30px; font-size: 0.6875rem; } .hm-controls .segments { width: 100%; } .hm-controls .segments button { min-height: 40px; flex: 1 0 auto; }
+  .hm-controls select { width: 100%; min-height: 44px; font-size: 16px; } .hm-controls label { flex: 1 1 calc(50% - 7px); min-width: 0; flex-direction: column; align-items: stretch; gap: 3px; } .hm-card { width: min(300px, calc(100vw - 32px)); }
+}
+.hm-tiles { position: relative; } .hm-tile { position: absolute; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px; padding: 4px; overflow: hidden; text-align: center; font-size: 12px; line-height: 1.2; background: var(--fill); color: var(--text); border: 1px solid var(--bg); border-radius: 4px; }
+.hm-tile span { max-width: 100%; overflow-wrap: anywhere; } .hm-tile b { font-size: 0.9375rem; } .hm-tile:hover { text-decoration: none; filter: brightness(1.06); } .hm-tile:focus-visible { z-index: 1; outline-offset: -3px; outline-color: currentColor; }

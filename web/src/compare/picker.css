@@ -1,0 +1,6 @@
+.picker { position: relative; flex: 0 1 320px; min-width: 0; }
+.picker input { width: 100%; min-height: 44px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); font-size: 16px; }
+.picker ul { position: absolute; z-index: 25; inset: calc(100% + 4px) 0 auto; max-height: 300px; margin: 0; padding: 4px; overflow-y: auto; list-style: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.16); }
+.picker li { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 10px; border-radius: 5px; cursor: pointer; }
+.picker li b { min-width: 54px; } .picker li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker li:hover, .picker li[aria-selected="true"] { background: var(--tint); } .picker .none { cursor: default; color: var(--dim); background: none; }

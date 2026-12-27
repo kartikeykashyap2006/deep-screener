@@ -1,0 +1,6 @@
+.learn { max-width: 820px; } .learn section { margin-top: 32px; scroll-margin-top: 12px; } .learn h2 { font-size: 1.4rem; margin-bottom: 8px; } .learn h3 { margin: 26px 0 6px; font-size: 1.05rem; } .learn p + p { margin-top: 6px; }
+.learn-jump { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; } .learn-jump a { display: inline-flex; align-items: center; min-height: 44px; }
+.learn-steps, .learn-list { margin: 14px 0; padding-left: 22px; } .learn-steps li, .learn-list li { margin-bottom: 10px; padding-left: 4px; }
+.learn-search { width: 100%; max-width: 440px; min-height: 44px; margin: 12px 0 4px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); font-size: 1rem; }
+.learn-terms > div { display: block; padding: 14px 0; scroll-margin-top: 12px; } .learn-terms dt { color: var(--ink); font-weight: 600; } .learn-terms dd { text-align: left; font-weight: 400; margin-top: 2px; } .learn-terms dt .dim { font-weight: 400; margin-left: 6px; }
+.learn-formula { padding: 7px 11px; background: var(--raised); border-radius: 6px; font-size: 0.9375rem; } .learn kbd { padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font: inherit; }

@@ -1,0 +1,113 @@
+.scr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.scr .mt { margin: 0; } .scr h3 { margin: 0; font-size: 1rem; }
+.scr-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.scr-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.scr-name { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; margin-left: -8px; border-color: transparent; text-align: left; } .scr-name > span[aria-hidden] { color: var(--dim); }
+.scr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.scr-line { margin-top: -8px; }
+.scr-link { min-height: 0; padding: 0; border: 0; background: none; color: var(--brand); } .scr-link:hover { background: none; text-decoration: underline; }
+.scr button:disabled, .scr-dialog button:disabled { opacity: 0.5; cursor: default; }
+
+/* Where to start */
+.scr-start { display: grid; gap: 14px; padding-bottom: 6px; } .scr-start .scr-cards { grid-template-columns: repeat(3, 1fr); }
+.scr-prompt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; padding: 16px 18px; border: 1px solid var(--brand); border-radius: 10px; font-size: 1.15rem; line-height: 1.9; text-align: left; }
+.scr-prompt mark { padding: 2px 8px; border-radius: 5px; background: var(--tint); color: var(--ink); font-weight: 600; } .scr-prompt b { color: var(--brand); font-size: 1rem; }
+.scr-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.scr-card { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-content: start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); }
+.scr-card:hover { border-color: var(--brand); text-decoration: none; } .scr-card-n { font-weight: 650; color: var(--brand); } .scr-card-line { grid-column: 1 / -1; color: var(--dim); font-size: 0.875rem; line-height: 1.4; }
+
+/* Active filters */
+/* Positioned, so the text for screen readers inside is clipped along with the chips. */
+.scr-chips { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.scr-chip { display: flex; border: 1px solid var(--line); border-radius: 8px; background: var(--tint); overflow: hidden; }
+.scr-chip button { min-height: 36px; border: 0; border-radius: 0; background: none; padding: 4px 4px 4px 12px; text-align: left; } .scr-chip button:hover { background: var(--raised); } .scr-chip :focus-visible { outline-offset: -2px; }
+.scr-chip em { margin-left: 8px; color: var(--dim); font-size: 0.8125rem; font-style: normal; } .scr-chip .scr-chip-x { padding: 4px 11px; color: var(--dim); font-size: 1.15rem; line-height: 1; }
+.scr-add { border-style: dashed; } .scr-add.primary { border-style: solid; }
+
+/* Count and views */
+.scr-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; scroll-margin-top: 12px; } .scr-count { font-size: 1.05rem; } .scr-count b { font-size: 1.4rem; letter-spacing: -0.01em; } .scr-show { margin-left: auto; }
+.scr-missing { margin-top: -8px; } .scr-news { padding: 9px 12px; border-radius: 8px; background: var(--tint); }
+.scr-views { display: flex; align-items: center; gap: 12px; margin-bottom: -12px; } .scr-views > button { flex: none; margin-bottom: 6px; }
+.scr-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.scr-tabs button { min-height: 42px; padding: 8px 12px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--dim); white-space: nowrap; } .scr-tabs button:hover { color: var(--ink); } .scr-tabs button[aria-pressed="true"] { color: var(--ink); font-weight: 600; border-color: var(--brand); } .scr-tabs button:focus-visible { outline-offset: -3px; }
+.scr-tabs em { margin-left: 6px; padding: 1px 7px; border-radius: 9px; background: var(--tint); color: var(--ink); font-size: 0.78rem; font-style: normal; }
+.scr-sort { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; } .scr-sort label { display: grid; gap: 2px; color: var(--dim); font-size: 0.8125rem; min-width: 0; } .scr-sort select { max-width: 100%; color: var(--ink); font-size: 1rem; }
+.scr-pages { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 4px 0; }
+.scr-cuts { display: grid; gap: 8px; margin: 12px 0; padding: 0; list-style: none; } .scr-cuts li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .scr-cuts li > span { flex: 1 1 280px; }
+
+/* Year squares */
+.scr-strip { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 2px 6px; margin-left: -6px; border: 0; background: none; font-variant-numeric: tabular-nums; } .scr-strip > span { min-width: 3em; text-align: right; }
+.scr-squares { flex: none; overflow: visible; } .scr-squares .yes { fill: var(--brand); stroke: var(--brand); stroke-width: 1.5; } .scr-squares .no { fill: none; stroke: var(--dim); stroke-width: 1.5; } .scr-squares .none { fill: var(--axis); }
+.scr-yes { color: var(--ink); font-weight: 600; }
+.scr-detail { position: fixed; z-index: 40; width: max-content; max-width: calc(100vw - 16px); max-height: 70vh; overflow-y: auto; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); box-shadow: 0 10px 30px rgb(0 0 0 / 0.28); font-size: 0.9375rem; white-space: normal; text-align: left; font-weight: 400; line-height: 1.4; }
+.scr-detail p { max-width: 300px; } .scr-detail table { margin-top: 8px; } .mt-table .scr-detail th, .mt-table .scr-detail td, .scr-detail th, .scr-detail td { height: 28px; padding: 3px 14px 3px 0; background: none; text-align: right; font-weight: 400; } .mt-table .scr-detail th, .scr-detail th { color: var(--dim); text-align: left; }
+
+/* Phone list, small charts */
+.scr-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.scr-list li { display: flex; align-items: center; min-height: 60px; border-bottom: 1px solid var(--line); } .scr-list li.picked { background: var(--tint); }
+.scr-list .mt-pick { width: 40px; height: 56px; margin-left: -8px; flex: none; } .scr-list .star { min-width: 44px; min-height: 48px; display: grid; place-items: center; margin-right: -8px; }
+.scr-list a { display: grid; flex: 1; min-width: 0; padding: 8px 8px 8px 0; color: var(--ink); line-height: 1.3; } .scr-list a > span { overflow: hidden; color: var(--dim); font-size: 0.875rem; text-overflow: ellipsis; white-space: nowrap; }
+.scr-figures { display: grid; justify-items: end; line-height: 1.3; max-width: 58%; margin-right: 2px; text-align: right; } .scr-figures > b { font-weight: 650; } .scr-figures > span { color: var(--dim); font-size: 0.875rem; }
+.scr-charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.scr-charts li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: space-between; padding: 10px 14px 12px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; } .scr-charts p { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .scr-charts a { min-width: 0; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; } .scr-charts a span { color: var(--dim); font-size: 0.875rem; }
+.scr-charts > li > svg { width: 100%; height: auto; } .scr-charts rect { fill: var(--brand); } .scr-charts rect.loss { fill: none; stroke: var(--dim); } .scr-nochart { min-height: 64px; }
+
+.scr-selected { position: sticky; z-index: 6; bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-self: center; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); box-shadow: 0 8px 28px rgb(0 0 0 / 0.26); } .scr-selected b { margin-right: 6px; }
+.scr-said { position: fixed; z-index: 45; left: 50%; bottom: 84px; padding: 9px 16px; border-radius: 8px; background: var(--ink); color: var(--bg); opacity: 0; transform: translateX(-50%); pointer-events: none; transition: opacity 0.15s; } .scr-said.on { opacity: 1; }
+
+/* Windows and sheets */
+.scr-dialog { width: min(560px, calc(100vw - 32px)); max-width: none; max-height: min(760px, calc(100dvh - 48px)); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); color: var(--ink); overflow: hidden; box-shadow: 0 20px 60px rgb(0 0 0 / 0.35); }
+.scr-dialog:focus-visible { outline: none; }
+.scr-dialog::backdrop { background: rgb(10 10 20 / 0.45); } .scr-wide { width: min(1080px, calc(100vw - 32px)); }
+.scr-dialog-in { display: flex; flex-direction: column; max-height: inherit; }
+.scr-dialog header { display: flex; align-items: center; gap: 8px; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--line); } .scr-dialog header h2 { flex: 1; min-width: 0; }
+.scr-x, .scr-back { min-width: 40px; padding: 0; border-color: transparent; font-size: 1.4rem; line-height: 1; color: var(--dim); } .scr-back { margin-left: -12px; font-size: 1.8rem; }
+.scr-dialog-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px; }
+.scr-dialog footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); } .scr-live { flex: 1 1 200px; } .scr-live b { font-size: 1.1rem; }
+.scr-find { width: 100%; min-height: 42px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); }
+.scr-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; } .scr-form > label { display: grid; gap: 5px; }
+.scr-two { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 20px; height: min(520px, calc(100dvh - 280px)); margin-top: 12px; }
+.scr-two > * { min-height: 0; } .scr-two > .scr-form { overflow-y: auto; padding: 2px 4px 2px 20px; border-left: 1px solid var(--line); }
+.scr-pick { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 14px; }
+.scr-groups { display: grid; align-content: start; gap: 1px; overflow-y: auto; } .scr-groups button { min-height: 36px; padding: 5px 10px; border: 0; background: none; color: var(--dim); text-align: left; } .scr-groups button:hover { background: var(--raised); } .scr-groups button[aria-pressed="true"] { background: var(--tint); color: var(--ink); font-weight: 600; }
+.scr-groups em { display: block; color: var(--brand); font-size: 0.75rem; font-style: normal; font-weight: 600; line-height: 1.2; }
+.scr-items { min-height: 0; overflow-y: auto; } .scr-items ul { margin: 0; padding: 0; list-style: none; } .scr-items p { padding: 4px 10px 8px; }
+.scr-items li > button { display: grid; width: 100%; padding: 8px 10px; border: 0; background: none; text-align: left; line-height: 1.35; } .scr-items li > button:hover { background: var(--raised); } .scr-items li > button[aria-pressed="true"] { background: var(--tint); } .scr-items li b { font-weight: 600; } .scr-items li b em { margin-left: 8px; } .scr-items li span { color: var(--dim); font-size: 0.875rem; } .scr-items :focus-visible, .scr-groups :focus-visible { outline-offset: -2px; }
+
+.scr-presets { display: flex; flex-wrap: wrap; gap: 6px; } .scr-presets button { padding: 5px 12px; border-radius: 18px; } .scr-presets button[aria-pressed="true"] { border-color: var(--brand); background: var(--tint); font-weight: 600; }
+.scr-limits { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; } .scr-boxes { display: flex; align-items: center; gap: 8px; }
+.scr-number { display: inline-flex; align-items: center; gap: 4px; padding: 0 10px; border: 1px solid var(--axis); border-radius: 7px; background: var(--bg); } .scr-number:focus-within { outline: 2px solid var(--brand); outline-offset: 1px; } .scr-number i { color: var(--dim); font-style: normal; } .scr-number input { width: 72px; min-height: 38px; padding: 0; border: 0; outline: 0; background: none; font-size: 1rem; } .scr-number:has([aria-invalid="true"]) { border-color: var(--down); }
+.scr-spread svg { cursor: pointer; } .scr-spread rect { fill: var(--axis); } .scr-spread rect[fill="transparent"] { fill: transparent; } .scr-spread rect.in { fill: var(--brand); } .scr-spread rect.over { fill: var(--dim); } .scr-median { stroke: var(--ink); stroke-width: 1.5; }
+.scr-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.scr-options { margin: 0; padding: 0; list-style: none; } .scr-options label { display: flex; align-items: center; gap: 12px; min-height: 40px; border-bottom: 1px solid var(--line); cursor: pointer; } .scr-options label > span:first-of-type { flex: 1; } .scr-options input, .scr-columns input[type="checkbox"] { flex: none; width: 18px; height: 18px; accent-color: var(--brand); }
+.scr-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 1.1rem; } .scr-word { min-height: 40px; max-width: 100%; border-color: var(--brand); background: var(--tint); font-weight: 600; font-size: 1.05rem; }
+.scr-examples { display: grid; gap: 8px; padding: 12px 14px; border-radius: 10px; background: var(--raised); } .scr-examples p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; } .scr-examples p > b { min-width: 60px; } .scr-examples .scr-key { gap: 4px 6px; }
+
+.scr-active, .scr-mine { margin: 0 0 14px; padding: 0; list-style: none; } .scr-active li, .scr-mine li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); } .scr-mine li { padding: 4px 0; min-height: 52px; } .scr-mine form { display: flex; flex: 1; gap: 8px; }
+.scr-active li { flex-wrap: nowrap; } .scr-active li > button:first-child, .scr-open { display: grid; flex: 1 1 200px; padding: 10px 4px; border: 0; background: none; text-align: left; line-height: 1.35; }
+.scr-open { display: block; } .scr-open .small { display: block; } .scr-active b { font-weight: 600; }
+.scr-screens { display: grid; gap: 18px; } .scr-screens section { display: grid; gap: 10px; }
+.scr-text { margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--raised); font: inherit; font-size: 0.9375rem; white-space: pre-wrap; }
+.scr-columns { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; } .scr-columns section { min-width: 0; } .scr-columns ol { margin: 8px 0 0; padding: 0; list-style: none; } .scr-columns li { display: flex; align-items: center; border-bottom: 1px solid var(--line); } .scr-columns li span { flex: 1; min-width: 0; line-height: 1.3; } .scr-columns li button { padding: 4px 10px; }
+.scr-columns fieldset { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 16px; margin: 14px 0 0; padding: 0; border: 0; min-width: 0; } .scr-columns legend { padding: 0 0 4px; font-weight: 600; } .scr-columns label { display: flex; align-items: center; gap: 10px; min-height: 36px; line-height: 1.3; cursor: pointer; }
+
+@media (min-width: 1100px) { .scr-start .scr-cards { grid-template-columns: repeat(6, 1fr); } .scr-start .scr-card { padding: 10px 12px; } .scr-start .scr-card b { line-height: 1.3; } }
+@media (max-width: 900px) and (min-width: 641px) { .scr-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .scr-pick { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); } .scr-groups { display: flex; overflow-x: auto; } .scr-groups button { flex: none; } }
+@media (max-width: 640px) {
+  .scr button:not(.scr-link, .scr-tabs button, .segments button) { min-height: 44px; }
+  .scr-top { align-items: flex-start; } .scr-actions button { flex: none; }
+  /* The active filters scroll sideways in one line, and the count stays in reach at the top. */
+  .scr-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding: 2px 16px; } .scr-chips > * { flex: none; white-space: nowrap; }
+  .scr-bar { position: sticky; z-index: 8; top: 0; margin-inline: -16px; padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--line); } .scr-bar .segments button { min-height: 38px; } .scr-count { flex: 1; }
+  .scr-show { margin: 0; flex-basis: 100%; } .scr-show .segments button { flex: 1; }
+  .scr-sort { flex-wrap: nowrap; } .scr-sort label { flex: 1 1 0; } .scr-sort select { width: 100%; min-height: 44px; } .scr-missing { margin-top: 0; } .scr-missing .scr-link { min-height: 32px; }
+  .scr-cards { grid-template-columns: 1fr; } .scr-start .scr-cards { display: flex; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; } .scr-start .scr-card { flex: 0 0 250px; scroll-snap-align: center; }
+  .scr-strip { min-height: 44px; } .scr button.scr-strip { min-height: 44px; } .scr .scr-figures button.scr-strip { min-height: 36px; padding: 0; margin: 0; gap: 6px; } .scr-list li:has(.scr-strip) { min-height: 68px; } .scr-figures .scr-strip > span { min-width: 0; }
+  .scr-selected { bottom: calc(76px + env(safe-area-inset-bottom)); width: 100%; } .scr-said { bottom: calc(150px + env(safe-area-inset-bottom)); width: max-content; max-width: 90vw; }
+  .scr-dialog, .scr-wide { inset: auto 0 0; width: 100%; margin: 0; max-height: 92dvh; border-radius: 16px 16px 0 0; border-width: 1px 0 0; } .scr-wide .scr-dialog-in { height: 92dvh; }
+  .scr-dialog header { padding: 10px 8px 10px 16px; } .scr-dialog-body { padding: 14px 16px; } .scr-dialog footer { padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); } .scr-dialog footer button { flex: 1 1 auto; padding-inline: 10px; white-space: nowrap; } .scr-live { flex: 1 0 100%; } .scr-full { width: 100%; }
+  .scr-dialog button:not(.scr-link, .segments button) { min-height: 44px; } .scr-dialog input:not([type="checkbox"]), .scr-dialog select { font-size: 16px; } .scr-dialog .segments button { min-height: 40px; }
+  .scr-x, .scr-back { min-width: 44px; }
+  .scr-pick { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 12px; } .scr-groups { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; } .scr-groups button { flex: none; border: 1px solid var(--line); border-radius: 22px; padding: 5px 14px; } .scr-groups em { display: none; } .scr-items { overflow: visible; } .scr-items li > button { padding: 10px 0; border-bottom: 1px solid var(--line); border-radius: 0; } .scr-items p { padding-inline: 0; }
+  .scr-options label, .scr-columns label { min-height: 46px; } .scr-columns { grid-template-columns: minmax(0, 1fr); } .scr-columns li button { min-width: 40px; }
+}
