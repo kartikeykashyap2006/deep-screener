@@ -71,6 +71,7 @@ export function HoldingsTab({ catalog, quotes, error, tell, linkTo, nameOf }: { 
 function HoldingForm({ start, catalog, onClose, onRemove }: { start?: Holding; catalog: IndexEntry[]; onClose: () => void; onRemove: (h: Holding) => void }) {
   const [symbol, setSymbol] = useState(start?.symbol ?? ""), [shares, setShares] = useState(start ? String(start.shares) : ""), [cost, setCost] = useState(start?.cost != null ? String(start.cost) : ""), [date, setDate] = useState(start?.date ?? "");
   const n = number(shares), c = number(cost), ready = symbol !== "" && !!n && (cost.trim() === "" || c !== null);
+  const hint = shares.trim() && !n ? "Write the number of shares as a plain number, such as 10 or 2.5." : cost.trim() && c === null ? "Write the cost as a plain number, such as 150.25, or leave it empty." : "";
   const save = (e: FormEvent) => {
     e.preventDefault();
     if (!ready) return;
@@ -84,6 +85,7 @@ function HoldingForm({ start, catalog, onClose, onRemove }: { start?: Holding; c
       <label>Shares<input inputMode="decimal" autoComplete="off" value={shares} onChange={(e) => setShares(e.target.value)} /></label>
       <label>Average cost per share<input inputMode="decimal" autoComplete="off" placeholder="Optional" value={cost} onChange={(e) => setCost(e.target.value)} /></label>
       <label>Date bought<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      {hint && <p className="dim small" role="status">{hint}</p>}
       <div className="wl-tools"><button className="primary" disabled={!ready}>Save</button><button type="button" onClick={onClose}>Cancel</button>{start && <button type="button" className="quiet" onClick={() => onRemove(start)}>Delete</button>}</div>
     </form>
   );

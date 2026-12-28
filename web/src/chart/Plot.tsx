@@ -114,7 +114,7 @@ export function Plot(props: Props) {
   return (
     <div ref={box} className={loading ? "plot ch-plot ch-waiting" : "plot ch-plot"}>
       <div className="ch-readout" aria-live="polite">{readout(at, gap)}</div>
-      {hint !== "" && <p className="dim small">{hint ?? <><span className="with-mouse">Press and drag to compare two dates.</span><span className="with-touch">Use two fingers to compare two dates.</span></>}</p>}
+      {hint !== "" && <p className="dim small ch-hint">{hint ?? <><span className="with-mouse">Press and drag to compare two dates.</span><span className="with-touch">Use two fingers to compare two dates.</span></>}</p>}
       {width > 0 && (
         <svg width={width} height={height} tabIndex={0} role="img" aria-label={`${label} Use the arrow keys to read values and hold Shift to compare two dates.`} {...handlers}>
           {still}

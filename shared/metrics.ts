@@ -134,6 +134,9 @@ export const METRICS: Metric[] = [
   m("Technical", "avgVolume", "Average daily volume", "Avg vol.", "volume", "Shares traded on a typical day over three months.", undefined, [["Over 100K", 1e5, null], ["Over 1M", 1e6, null]]),
   m("Technical", "avgValueTraded", "Average daily value traded", "Value/day", "money", "Dollars of shares traded on a typical day over three months. Low values can make a share harder to buy or sell.", undefined, [["Over $1M", 1e6, null], ["Over $10M", 1e7, null], ["Over $100M", 1e8, null]]),
   m("Technical", "relVolume", "Volume vs normal", "Rel. vol.", "ratio", "Latest day's trading compared with its average. 2 means twice as busy as usual.", undefined, [["Over 1.5", 1.5, null], ["Over 3", 3, null]]),
+  m("Technical", "shortShare", "Shares sold short", "Short", "percent", "The share of the company's stock that has been borrowed and sold by people who expect the price to fall. From FINRA's count, taken twice a month and published about two weeks later.", undefined, [["Over 10%", 0.1, null], ["Over 5%", 0.05, null], ["Under 2%", null, 0.02]]),
+  m("Technical", "shortCover", "Days to cover short sales", "Days to cover", "ratio", "How many days of usual trading it would take to buy back every share sold short. A high number means a crowded bet that takes long to undo.", undefined, [["Over 5", 5, null], ["Over 10", 10, null]]),
+  m("Technical", "shortChange", "Change in short sales", "Short chg", "percent", "How much the number of shares sold short rose or fell since the count two weeks before.", undefined, [["Up over 20%", 0.2, null], ["Down over 20%", null, -0.2]]),
 ];
 export const METRIC: Record<string, Metric> = Object.fromEntries(METRICS.map((x) => [x.id, x]));
 

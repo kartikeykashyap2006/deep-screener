@@ -14,6 +14,7 @@ import { tidyName } from "./names.ts";
 import { PREDECESSORS } from "./predecessors.ts";
 import { readGz, readPrices } from "./prices.ts";
 import { countryOf, placeOf } from "./sectors.ts";
+import { shortsOf, shortValues } from "./shorts.ts";
 import { buildStatements, countedOn, currentShares, type Facts, type Split } from "./statements.ts";
 
 export const RAW = "data/raw";
@@ -175,6 +176,9 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   company.parts = partsOf(c.cik, annual, company.currency ?? "USD");
   Object.assign(out.values, partShares(company.parts));
   company.about = aboutOf(c.cik, c.name, c.symbol, out.values.revenue ?? null);
+  company.shorts = shortsOf([c.symbol, ...c.aliases], prices.splits);
+  const { marketCap, price } = out.values;
+  Object.assign(out.values, shortValues(company.shorts, marketCap && price ? marketCap / price : null));
   const staff = company.about?.staff ?? null, sales = out.values.revenue ?? null;
   Object.assign(out.values, { staff, salesPerStaff: staff && staff >= 10 && sales ? sales / staff : null });
   company.latest = Object.fromEntries((["revenueGrowth", "epsGrowth", "roe", "roa", "roic"] as const).map((k) => [k, out.values[k] ?? null]));

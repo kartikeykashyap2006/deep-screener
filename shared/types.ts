@@ -15,7 +15,10 @@ export type Company = {
   /** Where the sales come from, out of the yearly reports. */
   parts?: PartsBy;
   about?: About;
+  shorts?: Shorts;
 };
+/** Shares sold short at each count, in today's shares, and how many usual trading days it would take to buy them all back. */
+export type Shorts = { days: string[]; shares: number[]; cover: Value[] };
 /** What the company does, in a sentence or two of its own latest yearly report, and how many people it employs. */
 export type About = { text?: string; staff?: number; form: string; filed: string; accn: string };
 /** One way of splitting the sales. `rest` is what the listed parts leave over, such as sales between the company's own businesses. */

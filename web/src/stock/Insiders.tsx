@@ -1,3 +1,4 @@
+import { ShortSales } from "./ShortSales.tsx";
 import { useEffect, useMemo, useState } from "react";
 import type { Company, Maybe } from "../../../shared/types.ts";
 import type { Insiders as Answer, Trade } from "../../../worker/sec.ts";
@@ -38,6 +39,10 @@ const people = (n: number) => (n === 1 ? "1 person" : `${n} people`);
 const monthOf = (iso: string) => new Date(`${iso.slice(0, 7)}-15T00:00:00Z`);
 
 export default function Insiders({ company }: { company: Company; price?: number }) {
+  return <><Trades company={company} /><div className="lv"><ShortSales company={company} /></div></>;
+}
+
+function Trades({ company }: { company: Company }) {
   const { data, reason, error, done, retry } = useInsiders(`/api/insiders/${company.symbol}?cik=${company.cik}`);
   const [all, setAll] = useState(false), [max, setMax] = useState(50);
   const view = useMemo(() => {

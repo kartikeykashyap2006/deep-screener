@@ -20,6 +20,7 @@ export function Overview({ company, price }: { company: Company; price?: number 
   const basics = useBasics(company), { c, chart, dividends } = basics, usual = useUsual(basics), sector = useSector(company);
   // The screener's figure first, so both pages show the same one.
   const screened = sector.data && sector.row >= 0 ? valueOf(sector.data, "beta", sector.row) : null;
+  const shorted = sector.data && sector.row >= 0 ? valueOf(sector.data, "shortShare", sector.row) : null;
   const risk = useMemo(() => screened ?? (five && market ? beta(five.points, market.points) : null), [screened, five, market]);
   const table = useMemo(() => yearly(c), [c]);
   const now = useMemo(() => figuresNow(c, price, dividends?.paid12 ?? null), [c, price, dividends]);
@@ -58,6 +59,7 @@ export function Overview({ company, price }: { company: Company; price?: number 
     ["Dividends (12 mo)", "Regular dividends on one share over the last 12 months, and as a share of today's price.", !dividends ? NONE : dividends.paid12 ? `$${fixed(dividends.paid12)} (${percent(now.dividendYield)})` : "None", dividends?.paid12 ? beside(usual.dividendYield?.median, "dividendYield", (v) => percent(v)) : null],
     ["Latest dividend", "The most recent payment, by ex-dividend date. You had to own the share before that day to get it.", dividends?.last ? `$${fixed(dividends.last[1], dividends.last[1] < 0.1 ? 3 : 2)} on ${date(new Date(dividends.last[0] * 1000).toISOString().slice(0, 10))}` : NONE],
     ["Shares outstanding", helpFor("sharesOutstanding"), short(c.shares)],
+    ["Shares sold short", helpFor("shortShare"), shorted === null ? NONE : <Link to={`/stock/${company.symbol}/insiders`}>{percent(shorted, 1)}</Link>, beside(null, "shortShare", (v) => percent(v, 1))],
     ["Financials up to", "The end of the latest period the company has reported.", company.ttm.ends[0] ? date(company.ttm.ends[0]) : NONE],
   ];
   const stats = (rows: Row[]) => <dl>{rows.map(([k, help, v, extra]) => <div key={k}><dt><Term help={help}>{k}</Term></dt><dd>{v}</dd>{extra && <dd className="stk-usual">{extra}</dd>}</div>)}</dl>;

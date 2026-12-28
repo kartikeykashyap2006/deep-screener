@@ -33,3 +33,5 @@ svg .ch-name { fill: var(--ink); font-weight: 600; } svg .ch-inside { paint-orde
   .ch-bar .segments { order: 2; flex: 1 0 100%; } .ch-bar .segments button { flex: 1; min-height: 40px; padding-inline: 4px; } .ch-tools { width: 100%; } .ch-tools > button { min-height: 44px; } .ch-tools > button:last-of-type { margin-left: auto; }
   .ch-menu { right: auto; left: 0; } .ch-chip { min-height: 44px; border-radius: 22px; }
 }
+/* A phone held sideways has little height, so the chart gets nearly all of it. */
+@media (max-height: 500px) { .ch-full { padding: 8px 16px; } .ch-full h2, .ch-full .ch-hint { display: none; } .ch-full .ch-bar { margin-bottom: 0; } }

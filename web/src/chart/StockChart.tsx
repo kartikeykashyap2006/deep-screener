@@ -180,7 +180,7 @@ export function StockChart({ symbol, name }: { symbol: string; name?: string }) 
       : !chart ? <div className="plot" />
       : !view || !drawn ? <div className="plot"><p className="notice">No price history for this range yet.</p></div>
       : <Plot key={shown} count={view.t.length} lines={drawn.lines} candles={view.candles} panels={drawn.panels} marks={drawn.marks} area={!view.versus && !view.candles} reference={view.versus ? null : chart.previousClose}
-          named={view.versus} log={log ? (view.versus ? "ratio" : "price") : false} format={swing} axis={axis} readout={readout} loading={shown !== range} height={full ? Math.max(260, innerHeight - (innerWidth < 640 ? 330 : 250) - drawn.panels.length * 90) : undefined}
+          named={view.versus} log={log ? (view.versus ? "ratio" : "price") : false} format={swing} axis={axis} readout={readout} loading={shown !== range} height={full ? Math.max(innerHeight < 500 ? 180 : 260, innerHeight - (innerHeight < 500 ? 150 : innerWidth < 640 ? 295 : 250) - drawn.panels.length * 90) : undefined}
           label={`Price of ${name ?? symbol} from ${label(view.t[0], true)} to ${label(view.t.at(-1)!, true)}.`} />}
     {view && view.joined > 1 && <p className="dim small">Each candle covers {view.joined} {{ "5m": "five-minute steps", "15m": "fifteen-minute steps", "1d": "trading days", "1wk": "weeks", "1mo": "months" }[plan.bars[0] as string] ?? "periods"}, to keep them wide enough to read.</p>}
     {!versus && (options.a50 || options.a200) && plan.past[0] === "1wk" && <p className="dim small">Over 5 years and longer the averages use weekly prices: 10 weeks is about 50 trading days and 40 weeks about 200.</p>}
