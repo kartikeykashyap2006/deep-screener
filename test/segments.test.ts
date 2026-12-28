@@ -55,4 +55,11 @@ test("describes a company in its own words and counts its staff", () => {
   assert.equal(employees({ people: ["As of December 31, 2025 and 2024, our Company had approximately 65,900 and 69,700 employees, respectively."] }), 65900);
   assert.equal(employees({ people: ["We employ approximately 2.1 million associates worldwide as of January 31, 2026."] }), 2.1e6);
   assert.equal(employees({ people: ["Our 401(k) plan is open to employees after 90 days."] }), null);
+  const now = new Date().getFullYear(), one = (s: string) => employees({ people: [s] });
+  assert.equal(one(`As of December 31, ${now - 3}, ${now - 2} and ${now - 1}, we had 22,234, 17,113 and 12,587 full-time employees, respectively.`), 12587);
+  assert.equal(one(`As of December 28, ${now}, we employed approximately 3,600 full-time staff members in the United States and an additional 1,300 in our international locations.`), 4900);
+  assert.equal(one("As of December 31, 2012, the Company had 5,723 employees."), null);
+  assert.equal(one(`As of December 31, ${now}, our R&D team consisted of 582 professionals.`), null);
+  assert.equal(one("Under Executive Order 14210 the Department had a reduction in force of approximately 3,500 employees at the FDA."), null);
+  assert.equal(one("Additionally, we own 28.9% of a business that employs over 42,000 people worldwide."), null);
 });

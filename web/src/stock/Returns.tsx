@@ -6,6 +6,7 @@ import { useJson } from "../data.ts";
 import { fixed, NONE, percent } from "../format.ts";
 import { Change, downloadCsv, Failed, Loading, Segments, Term } from "../ui.tsx";
 import { Lines } from "./Lines.tsx";
+import { PriceTable } from "./PriceTable.tsx";
 import { biggestFall, perYear, withDividends, yearReturns, type Month } from "./returns.ts";
 import { useParam } from "./shared.tsx";
 import "./stock.css";
@@ -32,7 +33,7 @@ export function ReturnsOf({ symbol, name }: { symbol: string; name: string }) {
 
   if (own.error) return <Failed error={own.error} retry={own.retry} />;
   if (!own.data) return <Loading what="Loading price history…" />;
-  if (part.length < 13) return <p className="notice">There is less than a year of price history, too little to show returns.</p>;
+  if (part.length < 13) return <section className="stk-tab"><p className="notice">There is less than a year of price history, too little to show returns.</p><PriceTable symbol={symbol} /></section>;
 
   const from = part[0], to = part.at(-1)!, worth = (m: Month | null, start: Month): Value => (m ? (START * m.worth) / start.worth : null);
   // Both start with the same money: the market line begins where its own history does, worth what the shares were worth then.
@@ -77,8 +78,9 @@ export function ReturnsOf({ symbol, name }: { symbol: string; name: string }) {
           </table></div>
         </details>
       </>}
-      <button type="button" onClick={() => downloadCsv(`${symbol}-monthly.csv`, [["Month end", "Price", `Value of ${START} with dividends`], ...part.map((m, i) => [new Date(m.time).toISOString().slice(0, 10), Number(m.price.toFixed(4)), Math.round(mine[i]!)])])}>Download CSV</button>
+      <button type="button" onClick={() => downloadCsv(`${symbol}-monthly.csv`, [["Month end", "Price", `Value of ${START} with dividends`], ...part.map((m, i) => [new Date(m.time).toISOString().slice(0, 10), Number(m.price.toFixed(4)), Math.round(mine[i]!)])])}>Download these months as CSV</button>
       <p className="dim small">Month-end prices from Yahoo Finance, adjusted for splits. Each dividend buys more shares at that month's closing price. Taxes, fees and most spin-offs are not counted. The past doesn't show what comes next.</p>
+      <PriceTable symbol={symbol} />
     </section>
   );
 }
