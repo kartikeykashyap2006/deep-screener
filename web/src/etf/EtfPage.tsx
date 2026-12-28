@@ -12,6 +12,7 @@ import { addRecent } from "../store.ts";
 import { Change, downloadCsv, Empty, Failed, Loading, Star, Term } from "../ui.tsx";
 import { ABOUT } from "./filter.ts";
 import { lookThrough, overlap, stocksOf } from "./look.ts";
+import { ReturnsOf } from "../stock/Returns.tsx";
 import "./etf.css";
 
 const WHY: Record<NonNullable<EtfFile["why"]>, string> = {
@@ -151,6 +152,8 @@ export default function EtfPage({ symbol }: { symbol: string }) {
         <section aria-label="Price chart"><StockChart symbol={symbol} name={fund.name} /></section>
         <section aria-label="Key facts"><dl>{facts.map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></section>
       </div>
+
+      <div className="etf-section"><ReturnsOf symbol={symbol} name={fund.name} /></div>
 
       {!held ? <section className="etf-section"><h2>What it holds</h2><p className="etf-note">{fund.why ? WHY[fund.why] : "Its latest report lists no holdings."}</p></section> : <>
         <section className="etf-section">

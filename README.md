@@ -17,6 +17,8 @@ Most screeners show what a company looks like today. This one also shows whether
 - **Screener:** about 5,200 companies and 108 measures, year-by-year track record filters, ready-made and saved screens, custom columns, CSV export, and links that reopen the same screen
 - **Company pages:** live price, charts from one day to full history, income statement, balance sheet, cash flow and ratios, valuation against the company's own past, dividends, financial health checks, insider trades, SEC filings and news
 - **What it does and where the sales come from:** each company in its own words, number of employees, and sales by product, business and region with profit and growth
+- **Returns:** what $10,000 became with dividends reinvested, next to the S&P 500, year by year, for every company and ETF
+- **What a price is counting on:** the growth a company would need for a buyer today to earn 8, 10, 12 or 15% a year
 - **Charts:** candles, volume, averages and comparisons. Press and drag to measure the change between any two dates.
 - **ETFs:** about 5,900 funds, most with holdings, breakdowns and overlap between funds
 - **Also:** compare, watchlists with holdings and price alerts, heat map, earnings calendar, and a plain-language guide to every number

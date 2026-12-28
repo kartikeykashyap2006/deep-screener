@@ -11,19 +11,19 @@ import { addRecent } from "./store.ts";
 import { Star } from "./ui.tsx";
 import "./stock/stock.css";
 
-const TABS: [string, string][] = [["", "Overview"], ["income", "Income"], ["balance", "Balance sheet"], ["cash", "Cash flow"], ["ratios", "Ratios"], ["valuation", "Valuation"], ["dividends", "Dividends"], ["earnings", "Earnings"], ["health", "Health"], ["insiders", "Insiders"], ["filings", "Filings"], ["news", "News"]];
+const TABS: [string, string][] = [["", "Overview"], ["income", "Income"], ["balance", "Balance sheet"], ["cash", "Cash flow"], ["ratios", "Ratios"], ["valuation", "Valuation"], ["returns", "Returns"], ["dividends", "Dividends"], ["earnings", "Earnings"], ["health", "Health"], ["insiders", "Insiders"], ["filings", "Filings"], ["news", "News"]];
 type Tab = React.ComponentType<{ company: Company; price?: number }>;
 // Remembered between price updates, so a tab only redraws when the price really moves.
 const tab = (load: () => Promise<{ default: Tab }>) => memo(lazy(load));
 const EXTRA: Record<string, React.ComponentType<{ company: Company; price?: number }>> = {
-  valuation: tab(() => import("./stock/Valuation.tsx")), dividends: tab(() => import("./stock/Dividends.tsx")), earnings: tab(() => import("./stock/Earnings.tsx")),
+  valuation: tab(() => import("./stock/Valuation.tsx")), returns: tab(() => import("./stock/Returns.tsx")), dividends: tab(() => import("./stock/Dividends.tsx")), earnings: tab(() => import("./stock/Earnings.tsx")),
   health: tab(() => import("./stock/Health.tsx")), insiders: tab(() => import("./stock/Insiders.tsx")), filings: tab(() => import("./stock/Filings.tsx")), news: tab(() => import("./stock/StockNews.tsx")),
 };
 const Front = memo(Overview);
 
 function Tabs({ symbol, current }: { symbol: string; current: string }) {
   const nav = useRef<HTMLElement>(null);
-  // Twelve tabs don't fit on a phone, so bring the open one into view without moving the page.
+  // Thirteen tabs don't fit on a phone, so bring the open one into view without moving the page.
   useEffect(() => {
     const box = nav.current, open = box?.querySelector<HTMLElement>("[aria-current]");
     if (box && open) box.scrollLeft = open.offsetLeft - box.offsetLeft - (box.clientWidth - open.offsetWidth) / 2;

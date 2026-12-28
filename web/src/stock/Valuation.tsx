@@ -4,6 +4,7 @@ import { fixed, NONE, percent } from "../format.ts";
 import { Failed, Loading, Segments, Term } from "../ui.tsx";
 import { figureAt, median, multipleHistory, special, summarise, today, type Moment, type Multiple } from "./calc.ts";
 import { Lines } from "./Lines.tsx";
+import { CountingOn } from "./PriceCounts.tsx";
 import { ForeignNote, helpFor, useBasics, useParam, useSector } from "./shared.tsx";
 
 const KINDS: readonly (readonly [Multiple, string])[] = [["pe", "P/E"], ["ps", "P/S"], ["pfcf", "P/FCF"], ["pb", "P/B"], ["evEbitda", "EV/EBITDA"], ["dividendYield", "Dividend yield"]];
@@ -72,6 +73,7 @@ export default function Valuation({ company, price }: { company: Company; price?
           <Years part={part} name={name} show={show} />
         </>
       )}
+      <CountingOn company={company} c={c} price={price} />
       <p className="dim small">
         Month-end prices from Yahoo Finance, adjusted for splits, against figures from SEC filings. Each figure counts from about 45 days after a quarter ends, or 75 days after a fiscal year, when it was likely to be public. Later corrections are included.
         {estimated && " This company doesn't report one share count for all its classes, so past counts are estimated from the dividends it paid."}

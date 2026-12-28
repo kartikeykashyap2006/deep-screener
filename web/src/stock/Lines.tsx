@@ -54,7 +54,7 @@ export function Lines({ name, times, series, format, tick = format, band, middle
           {mark && <g><line className="reference" x1={0} x2={w} y1={y(mark.at)} y2={y(mark.at)} /><text x={4} y={y(mark.at) - 5}>{mark.name}</text></g>}
           {middle != null && <line className="stk-middle" x1={0} x2={w} y1={y(middle)} y2={y(middle)} />}
           {series.map((s, i) => <path key={s.name} d={path(s.values)} className={`line ${series.length > 1 ? `stk-c${i + 1}` : ""}`} strokeLinecap="round" />)}
-          {labels.map((t) => <text key={t} x={((t - first) / span) * w} y={height - 6} textAnchor="middle">{whole >= 3 ? new Date(t).getUTCFullYear() : monthYear(t)}</text>)}
+          {labels.map((t) => <text key={t} x={Math.max(16, ((t - first) / span) * w)} y={height - 6} textAnchor="middle">{whole >= 3 ? new Date(t).getUTCFullYear() : monthYear(t)}</text>)}
           {at !== null && <line className="cross" x1={x(at)} x2={x(at)} y1={top} y2={top + h} />}
           {at !== null && series.map((s, i) => s.values[at] !== null && <circle key={s.name} className={`dot ${series.length > 1 ? `stk-c${i + 1}` : ""}`} cx={x(at)} cy={y(s.values[at]!)} r={4.5} />)}
         </svg>
