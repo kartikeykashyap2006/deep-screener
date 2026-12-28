@@ -5,6 +5,7 @@ import { filerOf, folderOf } from "./listed.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { usdRate } from "./fx.ts";
+import { askSec } from "./update.ts";
 import { OWN_TAGS, ownLabels } from "./ownlabels.ts";
 import { ifrsToUs, joinHistory, ownSplits, reportingCurrency, rulebook, usInCurrency } from "./ifrs.ts";
 import { mergeFacts, parseInstance, type Report } from "./instance.ts";
@@ -392,18 +393,12 @@ function sharesNow(facts: Record<string, Facts>, us: Facts, splits: Split[], cov
 
 // ---- Download
 async function fetchCovers() {
-  const contact = process.env.SEC_CONTACT;
-  if (!contact) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
-  const headers = { "User-Agent": `Deep Screener ${contact}` };
+  if (!process.env.SEC_CONTACT) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
   mkdirSync(ADR, { recursive: true });
-  let next = 0;
   const get = async (url: string, limit = Infinity): Promise<string | null> => {
     for (let attempt = 1; ; attempt++) {
-      const wait = next - Date.now();
-      next = Math.max(Date.now(), next) + 1050; // at most one request a second
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       try {
-        const res = await fetch(url, { headers, signal: AbortSignal.timeout(90000) });
+        const res = await askSec(url, 90000);
         if (res.status === 404) return null;
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
         // A few annual reports are enormous, so stop reading at some point.
@@ -478,16 +473,11 @@ async function fetchCovers() {
 
 /** Half-year and quarterly reports (6-K) with figures that the SEC's combined file leaves out: since early 2026, nearly all of them. */
 async function fetchInterim() {
-  const headers = { "User-Agent": `Deep Screener ${process.env.SEC_CONTACT}` };
   mkdirSync(INTERIM, { recursive: true });
-  let next = 0;
   const get = async (url: string): Promise<string | null> => {
     for (let attempt = 1; ; attempt++) {
-      const at = Math.max(Date.now(), next);
-      next = at + 170; // six a second; the SEC allows ten
-      await new Promise((r) => setTimeout(r, at - Date.now()));
       try {
-        const res = await fetch(url, { headers, signal: AbortSignal.timeout(120000) });
+        const res = await askSec(url);
         if (res.status === 404) return null;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return await res.text();

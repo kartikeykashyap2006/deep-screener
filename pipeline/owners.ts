@@ -9,6 +9,7 @@ import type { Investor, Owners, Value } from "../shared/types.ts";
 import { companyName, tidyName } from "./names.ts";
 import { readPrices } from "./prices.ts";
 import type { Split } from "./statements.ts";
+import { askSec } from "./update.ts";
 
 const DIR = "data/raw/owners", PAGE = "https://www.sec.gov/data-research/sec-markets-data/form-13f-data-sets";
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -118,17 +119,16 @@ export function mapCusips(lists: string[]): Record<string, string> {
   for (const [cusip, symbol, start] of ended) if (!(cusip in map) && now.get(symbol) === start) map[cusip] = symbol;
   return map;
 }
-async function cusips(headers: Record<string, string>): Promise<Record<string, string>> {
-  const page = await (await fetch(FAILS, { headers })).text(), all = [...new Set([...page.matchAll(/href="([^"]*cnsfails(\d{6})[ab]\.zip)"/g)].map((m) => m[1]))];
+async function cusips(): Promise<Record<string, string>> {
+  const page = await (await askSec(FAILS)).text(), all = [...new Set([...page.matchAll(/href="([^"]*cnsfails(\d{6})[ab]\.zip)"/g)].map((m) => m[1]))];
   // The newest eight, then one every six months back to 2013.
   const files = [...all.slice(0, 8), ...all.slice(8).filter((f) => { const m = f.match(/cnsfails(20\d\d)(01|07)a\.zip/); return m && Number(m[1]) >= 2013; })], texts: string[] = [];
   for (const f of files) {
-    const zip = `${DIR}/fails.zip`, res = await fetch(new URL(f, "https://www.sec.gov"), { headers });
+    const zip = `${DIR}/fails.zip`, res = await askSec(new URL(f, "https://www.sec.gov").href);
     if (!res.ok) continue;
     writeFileSync(zip, Buffer.from(await res.arrayBuffer()));
     texts.push(await new Promise<string>((ok) => { let s = ""; const p = spawn("unzip", ["-p", zip]); p.stdout.setEncoding("latin1"); p.stdout.on("data", (d) => (s += d)); p.on("close", () => ok(s)); }));
     rmSync(zip);
-    await new Promise((ok) => setTimeout(ok, 300));
   }
   const map = mapCusips(texts);
   if (Object.keys(map).length < 5000) throw new Error("The SEC's list of share numbers couldn't be read");
@@ -138,16 +138,18 @@ async function cusips(headers: Record<string, string>): Promise<Record<string, s
 }
 
 async function download() {
-  const contact = process.env.SEC_CONTACT;
-  if (!contact) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
+  if (!process.env.SEC_CONTACT) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
   mkdirSync(DIR, { recursive: true });
-  const headers = { "User-Agent": `Deep Screener ${contact}` }, page = await (await fetch(PAGE, { headers })).text();
+  // Left over from a run that was cut off: a hundred megabytes each.
+  for (const f of readdirSync(DIR)) if (/\.(zip|part)$/.test(f)) rmSync(`${DIR}/${f}`);
+  const page = await (await askSec(PAGE)).text();
   const files = new Map([...page.matchAll(/href="([^"]+_form13f\.zip)"/g)].map((m) => [periodOf(m[1].split("/").at(-1)!), new URL(m[1], "https://www.sec.gov").href]));
-  const known = new Set(Object.keys(await cusips(headers))), periods = wanted([...files.keys()].sort().reverse());
+  if (!files.size) throw new Error("The SEC's list of investor holdings couldn't be read");
+  const known = new Set(Object.keys(await cusips())), periods = wanted([...files.keys()].sort().reverse());
   for (const period of periods) {
     const out = `${DIR}/${period}.json.gz`, zip = `${DIR}/${period}.zip`;
     if (existsSync(out)) continue;
-    const res = await fetch(files.get(period)!, { headers });
+    const res = await askSec(files.get(period)!, 600_000);
     if (!res.ok || !res.body) { console.log(`${period}: SEC answered ${res.status}`); continue; }
     await pipeline(Readable.fromWeb(res.body as never), createWriteStream(zip));
     const q = await readQuarter(zip, period, known);

@@ -1,0 +1,133 @@
+# Refreshes the company data and publishes the site, with no laptop involved.
+# Needs three repository secrets: SEC_CONTACT, CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN.
+name: Update data and site
+
+on:
+  schedule:
+    # In UTC, after the US market has closed. Off the full hour, when GitHub is less busy.
+    - cron: "37 22 * * 2,4"
+    - cron: "37 13 * * 6" # Saturdays include the funds, which takes longer
+  workflow_dispatch:
+    inputs:
+      funds:
+        description: Refresh the ETFs too (takes longer)
+        type: boolean
+        default: false
+      publish:
+        description: Put the result online
+        type: boolean
+        default: false
+      forget:
+        description: Don't compare with the last update (only after a refusal you have looked into)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Two updates at once would overwrite each other's data.
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 25
+          cache: npm
+
+      - run: npm ci
+
+      # Checked first, so a mistake in the code doesn't cost hours of downloading.
+      - run: npm run check && npm test
+
+      - name: Check the secrets are there
+        env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish }}
+        run: |
+          [ -n "$SEC_CONTACT" ] || { echo "::error::Add the secret SEC_CONTACT first"; exit 1; }
+          if [ "$PUBLISH" = true ] && { [ -z "$ACCOUNT" ] || [ -z "$TOKEN" ]; }; then
+            echo "::error::Add the secrets CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN first"; exit 1
+          fi
+
+      # Everything downloaded before, so only what changed has to be fetched.
+      - uses: actions/cache/restore@v6
+        with:
+          path: data/raw
+          key: raw-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: raw-
+
+      - name: Download and build
+        id: data
+        env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+          MAX_MINUTES: "310"
+          THREADS: "2"
+          FUNDS: ${{ github.event.schedule == '37 13 * * 6' || inputs.funds }}
+        run: |
+          code=0
+          if [ "$FUNDS" = true ]; then npm run data:update -- --funds || code=$?; else npm run data:update || code=$?; fi
+          if [ "$code" = 75 ]; then
+            echo "::warning::Not everything is downloaded yet. What there is has been kept, and the next run carries on from it."
+            exit 0
+          fi
+          [ "$code" = 0 ] && echo "ready=true" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+      - name: Check the figures
+        if: steps.data.outputs.ready == 'true'
+        env:
+          FORGET: ${{ inputs.forget }}
+        run: |
+          if [ "$FORGET" = true ]; then rm -f data/raw/last-good.json; fi
+          node pipeline/check.ts
+
+      - name: Build the site
+        if: steps.data.outputs.ready == 'true'
+        run: npm run build
+
+      - name: Publish
+        id: publish
+        if: steps.data.outputs.ready == 'true' && (github.event_name == 'schedule' || inputs.publish)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx wrangler deploy 2>&1 | tee deploy.log
+          test "${PIPESTATUS[0]}" = 0
+          echo "url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Check the live site is up and still locked
+        if: steps.publish.outputs.url
+        env:
+          URL: ${{ steps.publish.outputs.url }}
+        run: |
+          sleep 10
+          page=$(curl -s -o /dev/null -w '%{http_code}' --retry 3 "$URL/")
+          data=$(curl -s -o /dev/null -w '%{http_code}' --retry 3 "$URL/data/screener.json")
+          echo "Login page: $page. Data without a login: $data."
+          [ "$page" = 200 ] && [ "$data" = 401 ]
+
+      # The next run compares its figures with the ones that went online.
+      - name: Remember these figures
+        if: steps.publish.outcome == 'success'
+        run: node pipeline/check.ts --accept
+
+      # Also after a failure, so the next run doesn't start over.
+      - uses: actions/cache/save@v6
+        if: always() && steps.data.outcome != 'skipped'
+        with:
+          path: data/raw
+          key: raw-${{ github.run_id }}-${{ github.run_attempt }}

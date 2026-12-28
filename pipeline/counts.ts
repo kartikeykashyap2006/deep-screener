@@ -60,6 +60,7 @@ export function settle(own: Count, listed: number | null, why: { splits: Split[]
 
 if (process.argv[1]?.endsWith("pipeline/counts.ts")) {
   const res = await fetch("https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=25&offset=0&download=true", { headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json, text/plain, */*", "Accept-Language": "en-US,en;q=0.9" }, signal: AbortSignal.timeout(60000) });
+  if (!res.ok) throw new Error(`Nasdaq answered ${res.status}, so the saved list stays`);
   const counts = countsFrom((await res.json()).data?.rows ?? []), n = Object.keys(counts).length;
   if (n < 3000) throw new Error(`Only ${n} stocks in the list, so the saved one stays`);
   mkdirSync("data/raw", { recursive: true });

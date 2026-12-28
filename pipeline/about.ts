@@ -5,6 +5,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import type { About } from "../shared/types.ts";
 import { filerOf, folderOf } from "./listed.ts";
 import { companyName } from "./names.ts";
+import { askSec } from "./update.ts";
 
 const RAW = "data/raw", DIR = `${RAW}/about`;
 const gz = (file: string) => gunzipSync(readFileSync(file)).toString();
@@ -175,18 +176,13 @@ export function aboutOf(cik: number, name: string, symbol: string, sales: number
 }
 
 async function fetchOpenings() {
-  const contact = process.env.SEC_CONTACT;
-  if (!contact) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
+  if (!process.env.SEC_CONTACT) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
   mkdirSync(DIR, { recursive: true });
-  let next = 0;
   /** Reads a page until the part wanted is complete, as many run to tens of megabytes. */
   const read = async (url: string, whole: boolean): Promise<string | null> => {
     for (let attempt = 1; ; attempt++) {
-      const at = Math.max(Date.now(), next);
-      next = at + Number(process.env.SEC_GAP || 160);
-      await new Promise((r) => setTimeout(r, at - Date.now()));
       try {
-        const res = await fetch(url, { headers: { "User-Agent": `Deep Screener ${contact}` }, signal: AbortSignal.timeout(120000) });
+        const res = await askSec(url);
         if (res.status === 404) return null;
         if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
         const decoder = new TextDecoder(), reader = res.body.getReader();

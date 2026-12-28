@@ -8,6 +8,7 @@ import { casing, parseForm4 } from "../worker/sec.ts";
 import { PREDECESSORS } from "./predecessors.ts";
 import type { Bar } from "./metrics.ts";
 import type { Split } from "./statements.ts";
+import { askSec } from "./update.ts";
 
 const DIR = "data/raw/insiders", SITE = "https://www.sec.gov", PAGE = `${SITE}/data-research/sec-markets-data/insider-transactions-data-sets`;
 /** One person's buying or selling in one company on one day. `far` marks owners of over 10% and funds, who don't work there. */
@@ -73,23 +74,23 @@ const unzip = (zip: string, name: string) => new Promise<string>((ok) => { const
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
 async function download() {
-  const contact = process.env.SEC_CONTACT;
-  if (!contact) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
+  if (!process.env.SEC_CONTACT) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
   mkdirSync(DIR, { recursive: true });
-  const headers = { "User-Agent": `Deep Screener ${contact}` }, wanted = new Set((JSON.parse(readFileSync("data/raw/universe.json", "utf8")) as { cik: number }[]).flatMap((c) => [c.cik, ...(PREDECESSORS[c.cik] ?? [])]));
-  const page = await (await fetch(PAGE, { headers })).text(), bundles = [...page.matchAll(/href="([^"]+\/(\d{4}q\d)_form345\.zip)"/g)].map((m) => ({ url: new URL(m[1], SITE).href, id: m[2] }));
+  // Left over from a run that was cut off.
+  for (const f of readdirSync(DIR)) if (/\.(zip|part)$/.test(f)) rmSync(`${DIR}/${f}`);
+  const wanted = new Set((JSON.parse(readFileSync("data/raw/universe.json", "utf8")) as { cik: number }[]).flatMap((c) => [c.cik, ...(PREDECESSORS[c.cik] ?? [])]));
+  const page = await (await askSec(PAGE)).text(), bundles = [...page.matchAll(/href="([^"]+\/(\d{4}q\d)_form345\.zip)"/g)].map((m) => ({ url: new URL(m[1], SITE).href, id: m[2] }));
   if (!bundles.length) throw new Error("The SEC's list of insider bundles couldn't be read");
   for (const { url, id } of bundles) {
     const out = `${DIR}/${id}.json.gz`, zip = `${DIR}/${id}.zip`;
     if (existsSync(out)) continue;
-    const res = await fetch(url, { headers });
+    const res = await askSec(url, 600_000);
     if (!res.ok) { console.log(`${id}: SEC answered ${res.status}`); continue; }
     writeFileSync(zip, Buffer.from(await res.arrayBuffer()));
     const deals = readBundle(await unzip(zip, "SUBMISSION"), await unzip(zip, "REPORTINGOWNER"), await unzip(zip, "NONDERIV_TRANS"), wanted);
     if (!deals.length) throw new Error(`${id} has no trades`);
     save(out, deals); rmSync(zip);
     console.log(id, `${deals.length} trades`);
-    await wait(200);
   }
 
   // Quarters without a bundle yet.
@@ -98,26 +99,30 @@ async function download() {
     [y, q] = q === 4 ? [y + 1, 1] : [y, q + 1];
     if (y > now.getUTCFullYear() || (y === now.getUTCFullYear() && q > Math.floor(now.getUTCMonth() / 3) + 1)) break;
     const file = `${DIR}/${y}q${q}.new.json.gz`, had: { read: string[]; deals: Deal[] } = existsSync(file) ? gz(file) : { read: [], deals: [] }, read = new Set(had.read);
-    const index = await (await fetch(`${SITE}/Archives/edgar/full-index/${y}/QTR${q}/form.idx`, { headers })).text();
+    const answer = await askSec(`${SITE}/Archives/edgar/full-index/${y}/QTR${q}/form.idx`);
+    // In the first days of a quarter there is no list yet.
+    if (answer.status === 404 && now.getTime() - Date.UTC(y, q * 3 - 3, 1) < 10 * 864e5) { console.log(`${y}q${q}: no list yet`); continue; }
+    if (!answer.ok) throw new Error(`The SEC's list of reports of ${y}q${q}: HTTP ${answer.status}`);
+    const index = await answer.text();
     const todo = index.split("\n").flatMap((l) => { const m = l.match(/^4(?:\/A)?\s.*?\s(\d+)\s+(\d{4}-\d\d-\d\d)\s+(edgar\/data\/\d+\/([\d-]+)\.txt)/); return m && wanted.has(Number(m[1])) && !read.has(m[4]) ? [{ cik: Number(m[1]), filed: m[2], url: `${SITE}/Archives/${m[3]}`, accn: m[4] }] : []; });
     console.log(`${y}q${q}: ${todo.length} reports to read`);
-    let next = 0, failed = 0, done = 0, free = Date.now();
-    // Eight a second in all: the SEC allows ten.
-    const turn = () => { const at = free = Math.max(free + 125, Date.now()); return wait(at - Date.now()); };
+    let next = 0, failed = 0, done = 0;
+    // Also keeps what was read when the step is stopped halfway.
+    const keep = () => save(file, had);
+    process.on("exit", keep);
     const worker = async () => {
       while (next < todo.length) {
         const f = todo[next++];
         try {
-          await turn();
-          const res = await fetch(f.url, { headers, signal: AbortSignal.timeout(30_000) });
+          const res = await askSec(f.url, 30_000);
           if (!res.ok) throw new Error(String(res.status));
           had.deals.push(...readReport(await res.text(), f.cik, f.filed, f.accn)); had.read.push(f.accn);
         } catch (e) { if (++failed > 200) throw new Error(`Too many reports failed, last one with ${(e as Error).message}`); await wait(3000); }
-        if (++done % 1000 === 0) { save(file, had); console.log(`${done} read, ${todo.length - done} to go`); }
+        if (++done % 1000 === 0) { keep(); console.log(`${done} read, ${todo.length - done} to go`); }
       }
     };
     await Promise.all(Array.from({ length: 16 }, worker));
-    save(file, had);
+    keep(); process.off("exit", keep);
     for (const f of [`${DIR}/${y}q${q}.json.gz`]) if (existsSync(f)) rmSync(file);
     if (failed) console.log(`${failed} reports couldn't be read. Run this again to retry them.`);
   }
@@ -125,7 +130,9 @@ async function download() {
 
 /** One small file per company, so the build can read just the one it is working on. */
 function build() {
-  const by = new Map<number, Deal[]>(), files = readdirSync(DIR).filter((f) => /^\d{4}q\d(\.new)?\.json\.gz$/.test(f));
+  const by = new Map<number, Deal[]>(), all = readdirSync(DIR);
+  // Once a quarter's bundle is out it holds everything that was read one by one before.
+  const files = all.filter((f) => /^\d{4}q\d(\.new)?\.json\.gz$/.test(f) && !(f.includes(".new") && all.includes(f.replace(".new", ""))));
   for (const f of files) { const v = gz(`${DIR}/${f}`); for (const d of (Array.isArray(v) ? v : v.deals) as Deal[]) { const l = by.get(d.cik); if (l) l.push(d); else by.set(d.cik, [d]); } }
   rmSync(`${DIR}/co`, { recursive: true, force: true }); mkdirSync(`${DIR}/co`);
   let n = 0;

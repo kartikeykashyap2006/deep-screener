@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { Company, PartsBy, Table } from "../shared/types.ts";
 import { instanceName } from "./reports.ts";
+import { askSec } from "./update.ts";
 
 const RAW = "data/raw", DIR = `${RAW}/segments`;
 const gz = (file: string) => gunzipSync(readFileSync(file)).toString();
@@ -200,17 +201,13 @@ export function buildParts(reports: PartReport[], unit: string, total: (end: str
 
 // ---- Download
 async function fetchParts() {
-  const contact = process.env.SEC_CONTACT, back = Number(process.env.REPORTS_BACK || 1);
-  if (!contact) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
+  const back = Number(process.env.REPORTS_BACK || 1);
+  if (!process.env.SEC_CONTACT) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
   mkdirSync(DIR, { recursive: true });
-  let next = 0;
   const get = async (url: string): Promise<string | null> => {
     for (let attempt = 1; ; attempt++) {
-      const at = Math.max(Date.now(), next);
-      next = at + Number(process.env.SEC_GAP || 145); // seven a second; the SEC allows ten
-      await new Promise((r) => setTimeout(r, at - Date.now()));
       try {
-        const res = await fetch(url, { headers: { "User-Agent": `Deep Screener ${contact}` }, signal: AbortSignal.timeout(120000) });
+        const res = await askSec(url);
         if (res.status === 404) return null;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return await res.text();
@@ -233,10 +230,13 @@ async function fetchParts() {
   }
   const queue = rounds.flat().filter((j) => !existsSync(`${DIR}/${j.cik}-${j.accn}.json.gz`)), failed: string[] = [];
   let done = 0, empty = 0;
+  /** Companies whose newest report turned out to have no breakdown, in a first download. */
+  const plain = new Set<number>(), newest = new Set(rounds[0]);
   console.log(`${queue.length} yearly reports to read`);
   const work = async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
       const { cik, symbol, accn, doc, filed } = job, folder = folderOf(job.filer, accn);
+      if (plain.has(cik)) continue;
       try {
         let name: string | null = filed > "2019-06" && /\.html?$/.test(doc) ? doc.replace(/\.html?$/, "_htm.xml") : null, xml = name ? await get(`${folder}/${name}`) : null;
         if (!xml) {
@@ -248,7 +248,7 @@ async function fetchParts() {
         // Some put the names inside the schema file instead of a file of their own.
         let labels = wanted.size ? readLabels((await get(`${folder}/${stem}_lab.xml`)) ?? "", wanted) : {};
         if (wanted.size && !Object.keys(labels).length) labels = readLabels((await get(`${folder}/${stem}.xsd`)) ?? "", wanted);
-        if (!wanted.size) empty++;
+        if (!wanted.size) { empty++; if (newest.has(job)) plain.add(cik); }
         const file = `${DIR}/${cik}-${accn}.json.gz`;
         writeFileSync(`${file}.tmp`, gzipSync(JSON.stringify({ accn, filed, facts: wanted.size ? facts : [], labels } satisfies PartReport)));
         renameSync(`${file}.tmp`, file);

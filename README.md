@@ -61,17 +61,17 @@ The hard part is the pipeline. Companies label the same figure differently and c
 
 ## Run it
 
-Needs Node 22.19 or newer.
+Needs Node 24.2 or newer.
 
     npm install
     cp .env.example .env             # a contact email, which the SEC asks for
     cp .dev.vars.example .dev.vars   # a password, the same contact, and an optional Finnhub key
-    npm run data                     # first download takes a few hours and about 3 GB
+    npm run data                     # first download takes about 6 hours and 3 GB; stop and rerun as you like
     npm run dev                      # http://localhost:8788
     npm test
 
 Later, `npm run data:update` refreshes the figures. It reads the SEC's list of each day's filings and downloads only the
-companies that reported something, plus the latest prices. Run `npm run data` again now and then for the funds.
+companies that reported something, plus the latest prices. Run `npm run data` now and then to refresh the funds too.
 
 ## Put it online
 
@@ -82,6 +82,18 @@ It fits Cloudflare's free plan:
     npx wrangler secret put APP_PASSWORD   # use 16 or more characters
     npx wrangler secret put SEC_CONTACT
     npx wrangler secret put FINNHUB_KEY    # optional
+
+## Keep it up to date
+
+`.github/workflows/update.yml` does this on GitHub's computers on Tuesday, Thursday and Saturday, after the US market has closed. It downloads what changed, rebuilds the figures and checks them against the last update. Only when everything passes does it publish the site, so a bad update leaves the old figures in place.
+
+It needs three repository secrets, under Settings, Secrets and variables, Actions:
+
+- `SEC_CONTACT`: the contact email the SEC asks for
+- `CLOUDFLARE_ACCOUNT_ID`: the account the site runs on
+- `CLOUDFLARE_API_TOKEN`: a token with the "Edit Cloudflare Workers" permissions
+
+The first run downloads everything, which takes hours. If it runs out of time, the next run carries on. You can also start one yourself under Actions, with or without publishing.
 
 ## Known limits
 

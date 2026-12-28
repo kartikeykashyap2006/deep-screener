@@ -8,6 +8,7 @@ import { gunzipSync, gzipSync, inflateRawSync } from "node:zlib";
 import { buildEtfs } from "./etf-build.ts";
 import { parseReport } from "./etf-nport.ts";
 import { matchKey, plainFundName } from "./etf-classify.ts";
+import { askSec, checkTime, YahooOff, yahooAt } from "./update.ts";
 
 export const RAW = "data/raw/etf";
 const MAX_AGE = Number(process.env.MAX_AGE_HOURS || 20) * 3600e3;
@@ -17,26 +18,27 @@ for (const d of ["feed", "nport", "prices", "trust"]) mkdirSync(`${RAW}/${d}`, {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function throttle(perSecond: number) {
   let next = 0;
-  return { turn: async () => { const now = Date.now(), at = Math.max(now, next); next = at + 1000 / perSecond; await sleep(at - now); }, pause: (ms: number) => { next = Math.max(next, Date.now() + ms); } };
+  return async () => { const now = Date.now(), at = Math.max(now, next); next = at + 1000 / perSecond; await sleep(at - now); };
 }
-// The SEC's limit is shared with the company download, so this stays well below it.
-const sec = throttle(Number(process.env.SEC_RATE || 2)), yahoo = throttle(Number(process.env.YAHOO_RATE || 1)), other = throttle(1);
-const contact = process.env.SEC_CONTACT;
+// The SEC's limit is shared with the company download, so by itself this stays well below it.
+const secTurn = throttle(Math.min(7, Number(process.env.SEC_RATE || 2))), otherTurn = throttle(1), yahoo = yahooAt(Number(process.env.YAHOO_RATE || 1));
+async function askOther(url: string): Promise<Response> {
+  await otherTurn(); checkTime();
+  return fetch(url, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(120_000) });
+}
 
 async function get(url: string): Promise<Buffer | null> {
-  const site = url.includes("sec.gov") ? sec : url.includes("yahoo") ? yahoo : other;
-  if (site === sec && !contact) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
-  const headers = { "User-Agent": site === sec ? `Deep Screener ${contact}` : "Mozilla/5.0" };
+  const sec = url.includes("sec.gov"), ask = sec ? askSec : url.includes("yahoo") ? yahoo.ask : askOther;
+  if (sec && !process.env.SEC_CONTACT) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
   for (let attempt = 1; ; attempt++) {
-    await site.turn();
+    if (sec) await secTurn();
     try {
-      const res = await fetch(url, { headers, signal: AbortSignal.timeout(120_000) });
+      const res = await ask(url, 120_000);
       if (res.status === 404) return null;
-      if (res.status === 429 || res.status === 403) site.pause(attempt * 60_000);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return Buffer.from(await res.arrayBuffer());
     } catch (e) {
-      if (attempt === 4) throw new Error(`${url}: ${(e as Error).message}`);
+      if (attempt === 4 || e instanceof YahooOff) throw new Error(`${url}: ${(e as Error).message}`);
       await sleep(attempt * 4000);
     }
   }
@@ -45,7 +47,8 @@ const save = (file: string, data: string | Buffer) => { writeFileSync(`${file}.t
 const fresh = (file: string, age: number) => existsSync(file) && Date.now() - statSync(file).mtimeMs < age;
 async function cached(file: string, url: string, age: number): Promise<string> {
   if (fresh(file, age)) return gunzipSync(readFileSync(file)).toString();
-  const body = await get(url);
+  const body = await get(url).catch((e: Error) => { if (!existsSync(file)) throw e; console.log(`Warning: ${e.message}, so the saved copy is used`); });
+  if (!body && existsSync(file)) return gunzipSync(readFileSync(file)).toString();
   if (!body) throw new Error(`${url}: not found`);
   save(file, gzipSync(body));
   return body.toString();
@@ -75,7 +78,9 @@ async function list(): Promise<Listed[]> {
   const byTicker = new Map<string, [number, string]>(JSON.parse(await cached(`${RAW}/mf.json.gz`, "https://www.sec.gov/files/company_tickers_mf.json", WEEK)).data.map((r: any) => [r[3], [r[0], r[1]]]));
   const companies = new Map<string, number>(JSON.parse(await cached(`${RAW}/companies.json.gz`, "https://www.sec.gov/files/company_tickers_exchange.json", WEEK)).data.map((r: any) => [r[2], r[0]]));
   // The ticker file misses newer funds. The yearly list of fund series has most of them, by name.
-  const year = new Date().getUTCFullYear(), all = await cached(`${RAW}/series.xml.gz`, `https://www.sec.gov/files/investment/data/other/investment-company-series-class-information/investment-company-series-class-${year}-xml.xml`, 60 * 86400e3);
+  const year = new Date().getUTCFullYear(), series = (y: number) => cached(`${RAW}/series.xml.gz`, `https://www.sec.gov/files/investment/data/other/investment-company-series-class-information/investment-company-series-class-${y}-xml.xml`, 60 * 86400e3);
+  // Early in a year its list isn't out yet.
+  const all = await series(year).catch(() => series(year - 1));
   const byName = new Map<string, Map<string, number>>();
   for (const block of all.split("<company>").slice(1)) {
     const part = (k: string) => block.match(new RegExp(`<${k}>([^<]*)`))?.[1] ?? "";
@@ -159,7 +164,7 @@ async function cusips() {
 if (!process.argv.includes("--build")) {
   const etfs = await list(), problems: string[] = [];
   console.log(`${etfs.length} ETFs listed, ${etfs.filter((e) => e.filer).length} found at the SEC`);
-  await cusips();
+  await cusips().catch((e: Error) => { if (!existsSync(`${RAW}/cusips.json.gz`)) throw e; console.log(`Warning: ${e.message}, so the saved list of share numbers is used`); });
   const run = (what: string, items: Listed[], size: number, job: (r: Listed) => Promise<void>) => {
     let done = 0;
     return pool(items, size, async (r) => {
@@ -176,5 +181,7 @@ if (!process.argv.includes("--build")) {
   ]);
   save(`${RAW}/problems.txt`, problems.join("\n"));
   console.log(problems.length ? `Problems (${problems.length}), first 20:\n${problems.slice(0, 20).join("\n")}` : "All downloaded");
+  const priceless = etfs.filter((e) => !existsSync(`${RAW}/prices/${e.symbol}.json.gz`)).length;
+  if (yahoo.off && priceless > etfs.length / 10) { console.log(`Warning: ${priceless} of ${etfs.length} ETFs have no prices at all, too many to go on`); process.exit(1); }
 }
 buildEtfs();

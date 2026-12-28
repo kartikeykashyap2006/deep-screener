@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { Shorts, Value } from "../shared/types.ts";
 import type { Split } from "./statements.ts";
+import { checkTime } from "./update.ts";
 
 const DIR = "data/raw/shorts", FROM = "2021-06";
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10), DAY = 864e5;
@@ -36,6 +37,17 @@ export function readCount(text: string): Record<string, [number, number]> {
   return out;
 }
 
+/** Three tries, as one hiccup in over a hundred files shouldn't end the download. */
+async function ask(url: string): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    checkTime();
+    const res = await fetch(url, { signal: AbortSignal.timeout(120000) }).catch((e: Error) => e);
+    if (res instanceof Response && res.status < 500 && res.status !== 429) return res;
+    if (attempt === 3) { if (res instanceof Error) throw res; return res; }
+    await new Promise((r) => setTimeout(r, attempt * 5000));
+  }
+}
+
 async function download() {
   mkdirSync(DIR, { recursive: true });
   const have = new Set(readdirSync(DIR).map((f) => f.slice(0, 10))), wanted = countDays(FROM, Date.now()).filter((tries) => !tries.some((d) => have.has(d)));
@@ -43,7 +55,7 @@ async function download() {
   await Promise.all(Array.from({ length: 3 }, async () => {
     while (next < wanted.length) {
       for (const day of wanted[next++]) {
-        const res = await fetch(`https://cdn.finra.org/equity/otcmarket/biweekly/shrt${day.replaceAll("-", "")}.csv`, { signal: AbortSignal.timeout(120000) });
+        const res = await ask(`https://cdn.finra.org/equity/otcmarket/biweekly/shrt${day.replaceAll("-", "")}.csv`);
         if (res.status === 403 || res.status === 404) continue;
         if (!res.ok) throw new Error(`FINRA answered ${res.status} for ${day}`);
         const rows = readCount(await res.text());
@@ -52,6 +64,8 @@ async function download() {
       }
     }
   }));
+  // A day without a count and a site that refuses us look the same, but not all days can be without one.
+  if (!readdirSync(DIR).length) throw new Error("FINRA gave no counts at all");
   console.log(`Short interest: ${got} new counts, ${readdirSync(DIR).length} in all`);
 }
 

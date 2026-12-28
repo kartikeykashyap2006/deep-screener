@@ -1,6 +1,7 @@
 // US dollars for one unit of each currency, now and month by month, from Yahoo.
 // Cached in data/raw/fx for a day; an old copy is used when Yahoo can't be reached.
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { threadId } from "node:worker_threads";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 export type FxHistory = { latest: number; asOf: string; months: [string, number][] }; // [first day of month, rate], oldest first
@@ -38,15 +39,22 @@ export async function loadFx(currency: string): Promise<FxHistory | null> {
   const file = `${DIR}/${code}.json.gz`;
   if (!existsSync(file) || Date.now() - statSync(file).mtimeMs > MAX_AGE) {
     const pair = DIRECT.has(code) ? `${code}USD=X` : `${code}=X`;
-    try {
+    for (let attempt = 1; ; attempt++) try {
       const res = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${pair}?interval=1mo&range=max`, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(20000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
       if (!parseFx(JSON.parse(text), false)) throw new Error("no rates");
       mkdirSync(DIR, { recursive: true });
-      writeFileSync(`${file}.tmp`, gzipSync(text));
-      renameSync(`${file}.tmp`, file);
-    } catch (e) { console.warn(`Exchange rate for ${code}: ${(e as Error).message}${existsSync(file) ? "; using the saved copy" : ""}`); }
+      // Several threads of the build can be saving the same rates.
+      const part = `${file}.${process.pid}-${threadId}.tmp`;
+      writeFileSync(part, gzipSync(text));
+      renameSync(part, file);
+      break;
+    } catch (e) {
+      // Without a saved copy it is worth asking again: a company's figures can't be shown in dollars without the rate.
+      if (existsSync(file) || attempt === 3) { console.log(`Warning: exchange rate for ${code}: ${(e as Error).message}${existsSync(file) ? "; using the saved copy" : ""}`); break; }
+      await new Promise((r) => setTimeout(r, attempt * 3000));
+    }
   }
   known.set(code, read(code));
   return known.get(code)!;

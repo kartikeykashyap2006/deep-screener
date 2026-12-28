@@ -1,6 +1,6 @@
 // Downloads raw SEC filings data and split and price history for every company on the main US exchanges.
 // Files are cached in data/raw; anything newer than MAX_AGE_HOURS is reused. With CHANGED_ONLY=1 a company's reports are
-// only downloaded again when it has filed something since.
+// only downloaded again when it has filed something since. When a file can't be refreshed, the saved copy stays in use.
 import { filedLately, stillGood } from "./changed.ts";
 import { olderWeeks } from "../shared/older.ts";
 import { existsSync, mkdirSync, statSync, readFileSync, writeFileSync, renameSync } from "node:fs";
@@ -10,38 +10,33 @@ import { hasOwnLabels } from "./ownlabels.ts";
 import { PREDECESSORS } from "./predecessors.ts";
 import { saveReports } from "./reports.ts";
 import { mainTicker } from "./tickers.ts";
+import { askSec, YahooOff, yahooAt } from "./update.ts";
 
 const COUNT = Number(process.env.COMPANY_COUNT || 10000);
 const MAX_AGE = Number(process.env.MAX_AGE_HOURS || 20) * 3600e3;
-const contact = process.env.SEC_CONTACT;
-if (!contact) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
-const SEC = { "User-Agent": `Deep Screener ${contact}` };
+if (!process.env.SEC_CONTACT) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
 const RAW = "data/raw";
 for (const d of ["submissions", "facts", "monthly", "older", "daily", "reports"]) mkdirSync(`${RAW}/${d}`, { recursive: true });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// One queue per site, so each stays under its own request limit.
-function throttle(perSecond: number) {
-  let next = 0;
-  return async () => {
-    const now = Date.now();
-    const at = Math.max(now, next);
-    next = at + 1000 / perSecond;
-    await sleep(at - now);
-  };
-}
-const secTurn = throttle(Number(process.env.SEC_RATE || 7)); // the SEC allows 10 a second
-const yahooTurn = throttle(3);
+const yahoo = yahooAt(3);
+/** Saved copies in use because a newer one couldn't be had. */
+let kept = 0;
 
-async function getJson(file: string, url: string, headers: Record<string, string>, turn: () => Promise<void>, good = (saved: number) => Date.now() - saved < MAX_AGE) {
+/** The saved copy, or undefined when there is none or it is damaged. */
+function saved(file: string) {
+  try { return existsSync(file) ? JSON.parse(gunzipSync(readFileSync(file)).toString()) : undefined; } catch { return undefined; }
+}
+
+async function getJson(file: string, url: string, ask: (url: string) => Promise<Response>, good = (at: number) => Date.now() - at < MAX_AGE) {
   if (existsSync(file) && good(statSync(file).mtimeMs)) {
-    return JSON.parse(gunzipSync(readFileSync(file)).toString());
+    const json = saved(file);
+    if (json !== undefined) return json;
   }
   for (let attempt = 1; ; attempt++) {
-    await turn();
     try {
-      const res = await fetch(url, { headers, signal: AbortSignal.timeout(60000) });
+      const res = await ask(url);
       if (res.status === 404) return null;
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
@@ -50,7 +45,12 @@ async function getJson(file: string, url: string, headers: Record<string, string
       renameSync(`${file}.tmp`, file);
       return json;
     } catch (e) {
-      if (attempt === 4) throw new Error(`${url}: ${(e as Error).message}`);
+      if (attempt === 4 || e instanceof YahooOff) {
+        // It keeps its old date, so the next run tries again.
+        const json = saved(file);
+        if (json !== undefined) { kept++; return json; }
+        throw new Error(`${url}: ${(e as Error).message}`);
+      }
       await sleep(attempt * 5000);
     }
   }
@@ -59,9 +59,8 @@ async function getJson(file: string, url: string, headers: Record<string, string
 async function getText(file: string, url: string) {
   if (existsSync(file)) return; // a filed report never changes
   for (let attempt = 1; ; attempt++) {
-    await secTurn();
     try {
-      const res = await fetch(url, { headers: SEC, signal: AbortSignal.timeout(90000) });
+      const res = await askSec(url, 90000);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       writeFileSync(`${file}.tmp`, gzipSync(await res.text()));
       renameSync(`${file}.tmp`, file);
@@ -81,10 +80,18 @@ async function pool<T>(items: T[], size: number, run: (item: T) => Promise<void>
 }
 
 const filed = process.env.CHANGED_ONLY ? await filedLately(async (url) => {
-  await secTurn();
-  const res = await fetch(url, { headers: SEC, signal: AbortSignal.timeout(90000) });
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  return res.text();
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await askSec(url, 90000);
+      // In the first days of a quarter it has no list of days yet.
+      if (res.status === 404 && url.endsWith("/index.json")) return JSON.stringify({ directory: { item: [] } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.text();
+    } catch (e) {
+      if (attempt === 4) throw new Error(`${url}: ${(e as Error).message}`);
+      await sleep(attempt * 5000);
+    }
+  }
 }) : null;
 if (filed) console.log(`${filed.size} companies and funds filed something lately`);
 /** For a company's own files: whether the saved copy can stay. */
@@ -92,7 +99,7 @@ const unchanged = (cik: number) => (filed ? (saved: number) => Date.now() - save
 const week = filed ? (saved: number) => Date.now() - saved < 7 * 864e5 : undefined;
 
 type Row = { cik: number; name: string; symbol: string; exchange: string; aliases: string[] };
-const list = await getJson(`${RAW}/tickers.json.gz`, "https://www.sec.gov/files/company_tickers_exchange.json", SEC, secTurn);
+const list = await getJson(`${RAW}/tickers.json.gz`, "https://www.sec.gov/files/company_tickers_exchange.json", askSec);
 const byCik = new Map<number, Row>();
 for (const [cik, name, symbol, exchange] of list.data) {
   if (!["Nasdaq", "NYSE", "CBOE", "TXSE"].includes(exchange)) continue;
@@ -108,7 +115,7 @@ for (const [cik, row] of byCik) {
 }
 
 const id = (cik: number) => String(cik).padStart(10, "0");
-const getSubmissions = (cik: number) => getJson(`${RAW}/submissions/${cik}.json.gz`, `https://data.sec.gov/submissions/CIK${id(cik)}.json`, SEC, secTurn, unchanged(cik));
+const getSubmissions = (cik: number) => getJson(`${RAW}/submissions/${cik}.json.gz`, `https://data.sec.gov/submissions/CIK${id(cik)}.json`, askSec, unchanged(cik));
 /** A company that moved to a new legal entity carries on with the reports of the old one. */
 async function submissionsOf(cik: number) {
   const s = await getSubmissions(cik), since = new Date(Date.now() - 3 * 365 * 864e5).toISOString().slice(0, 10);
@@ -121,25 +128,28 @@ async function submissionsOf(cik: number) {
 // The SEC list runs roughly from largest to smallest company. Keep the operating companies, also those
 // too new on the market to have filed an annual report, and skip commodity funds.
 const ranked = [...byCik.values()].slice(0, COUNT * 2);
-const usable = new Map<number, Row & { sic: string; industry: string; form: string }>();
+const usable = new Map<number, Row & { sic: string; industry: string; form: string }>(), failed: string[] = [];
 await pool(ranked, 16, async (row) => {
-  const s = await submissionsOf(row.cik), form = s && (formOf(s.filings.recent.form) ?? (NO_REPORTS.has(row.cik) ? "10-K" : null));
+  const s = await submissionsOf(row.cik).catch((e) => { failed.push(`${row.symbol}: ${(e as Error).message}`); }), form = s && (formOf(s.filings.recent.form) ?? (NO_REPORTS.has(row.cik) ? "10-K" : null));
   if (form && !isCommodityFund(s.sic, row.name ?? s.name)) usable.set(row.cik, { ...row, sic: s.sic, industry: s.sicDescription, form });
 });
+// Without them the list of companies would shrink, and the site with it.
+if (failed.length > Math.max(3, ranked.length / 100)) {
+  console.log(`Warning: ${failed.length} of ${ranked.length} companies couldn't be looked up at the SEC, too many to go on. The first: ${failed[0]}`);
+  process.exit(1);
+}
 const chosen = ranked.filter((r) => usable.has(r.cik)).slice(0, COUNT).map((r) => usable.get(r.cik)!);
 writeFileSync(`${RAW}/universe.json`, JSON.stringify(chosen, null, 1));
 console.log(`${chosen.length} companies chosen`);
 
-const failed: string[] = [];
 let done = 0;
 const factsFile = (cik: number) => `${RAW}/facts/${cik}.json.gz`;
-const getFacts = (cik: number) => getJson(factsFile(cik), `https://data.sec.gov/api/xbrl/companyfacts/CIK${id(cik)}.json`, SEC, secTurn, unchanged(cik));
+const getFacts = (cik: number) => getJson(factsFile(cik), `https://data.sec.gov/api/xbrl/companyfacts/CIK${id(cik)}.json`, askSec, unchanged(cik));
 
 const reportGet = {
   text: getText,
   json: async (url: string) => {
-    await secTurn();
-    const res = await fetch(url, { headers: SEC, signal: AbortSignal.timeout(60000) });
+    const res = await askSec(url, 60000);
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
     return res.json();
   },
@@ -158,18 +168,24 @@ await Promise.all([
   }),
   // Monthly history gives splits, dividends and old valuations; daily gives recent price behaviour.
   (async () => {
+    // SPY, a fund and so not in the list, stands for the market: the build measures how far shares move with it, and takes the date of the prices from it.
+    const priceable = ["SPY", ...chosen.map((c) => c.symbol)];
     for (const [folder, query] of [["monthly", "interval=1mo&period1=-2300000000&period2=9999999999&events=split%7Cdiv"], ["daily", "interval=1d&range=1y"]]) {
       let priced = 0;
-      await pool(chosen, 4, async ({ symbol }) => {
+      await pool(priceable, 4, async (symbol) => {
         try {
-          const get = (to: string, q: string) => getJson(`${RAW}/${to}/${symbol}.json.gz`, `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?${q}`, { "User-Agent": "Mozilla/5.0" }, yahooTurn, to === "daily" ? undefined : week);
+          const get = (to: string, q: string) => getJson(`${RAW}/${to}/${symbol}.json.gz`, `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?${q}`, yahoo.ask, to === "daily" ? undefined : week);
           const r = (await get(folder, query))?.chart?.result?.[0], older = folder === "monthly" && r ? olderWeeks(r) : null;
           if (older) await get("older", older);
-        } catch (e) { failed.push(`${symbol} ${folder}: ${(e as Error).message}`); }
-        if (++priced % 250 === 0) console.log(`${folder} ${priced}/${chosen.length}`);
+        } catch (e) { if (!yahoo.off) failed.push(`${symbol} ${folder}: ${(e as Error).message}`); }
+        if (++priced % 250 === 0) console.log(`${folder} ${priced}/${priceable.length}`);
       });
     }
   })(),
 ]);
 // A few companies always lack something. The build copes, so list them and finish normally.
 console.log(failed.length ? `Finished. Problems (${failed.length}), left out or built without:\n${failed.sort().join("\n")}` : "All downloaded");
+if (kept) console.log(`Warning: ${kept} files couldn't be refreshed, so the copies saved earlier are used`);
+const priceless = chosen.filter(({ symbol }) => !["monthly", "daily"].some((d) => existsSync(`${RAW}/${d}/${symbol}.json.gz`)));
+if (priceless.length) console.log(`Warning: ${priceless.length} of ${chosen.length} companies have no prices at all (${priceless.slice(0, 10).map((c) => c.symbol).join(", ")})`);
+if (priceless.length > Math.max(1, chosen.length / 10)) process.exitCode = 1;
