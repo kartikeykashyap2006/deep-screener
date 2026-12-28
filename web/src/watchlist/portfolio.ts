@@ -38,7 +38,8 @@ export function split(rows: Position[], groupOf: (symbol: string) => string): [s
 
 /** Splits a CSV file into cells, whichever separator it uses. */
 export function parseCsv(text: string): string[][] {
-  const first = text.split(/\r?\n/, 1)[0] ?? "", by = [",", ";", "\t"].reduce((a, b) => (first.split(b).length > first.split(a).length ? b : a));
+  // A broker may put the account name above the headings, so look at the heading row itself when there is one.
+  const lines = text.split(/\r?\n/), first = lines.find((l) => /(^|[,;\t"\s])(symbol|ticker)/i.test(l) && /[,;\t]/.test(l)) ?? lines[0] ?? "", by = [",", ";", "\t"].reduce((a, b) => (first.split(b).length > first.split(a).length ? b : a));
   const rows: string[][] = [[]];
   let cell = "", quoted = false;
   const end = () => { rows.at(-1)!.push(cell.trim()); cell = ""; };

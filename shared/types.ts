@@ -16,11 +16,12 @@ export type Company = {
   parts?: PartsBy;
   about?: About;
   shorts?: Shorts;
-  results?: string[]; owners?: Owners; insiderYears?: InsiderYears;
+  results?: string[]; /** No statements a computer can read. */ bare?: boolean; /** Too new to have filed a yearly report. */ young?: boolean; owners?: Owners; insiderYears?: InsiderYears;
 };
 /** Open-market trades by leaders and directors in each year from `first` on, in dollars and in people. */
 export type InsiderYears = { first: number; bought: number[]; sold: number[]; buyers: number[]; sellers: number[] };
-export type InsiderBuy = { date: string; name: string; role: string; far?: true; shares: number; value: number; accn: string; cik: number };
+/** `who` is the same number for reports by the same person, or by the same group of funds. */
+export type InsiderBuy = { date: string; name: string; who: number; role: string; far?: true; shares: number; value: number; accn: string; cik: number };
 /** Insider buying across all companies in the last three months, newest first. */
 export type InsiderBuying = { asOf: string; deals: (InsiderBuy & { symbol: string; company: string })[] };
 /** What one well-known investor reported, largest first. `before` is the share count a quarter earlier, in the same shares. */

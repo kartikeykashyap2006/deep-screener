@@ -1,6 +1,7 @@
 // Finds and saves the filed reports that the SEC's combined file doesn't cover yet.
 import { writeFileSync } from "node:fs";
 import { classReports, needsClassHistory, type Get } from "./classes.ts";
+import { filerOf, folderOf } from "./listed.ts";
 import { needsClassShares, type Report } from "./instance.ts";
 import type { Facts } from "./statements.ts";
 
@@ -19,7 +20,7 @@ export async function saveReports(raw: string, cik: number, recent: any, facts: 
   const wanted = latest.filter(({ i }: any, n: number) => ownLabels || !have.has(recent.accessionNumber[i]) || (n === 0 && needsClassShares(facts)));
   const saved: Report[] = [];
   for (const { form, i } of wanted) {
-    const accn = recent.accessionNumber[i], filed = recent.filingDate[i], folder = `https://www.sec.gov/Archives/edgar/data/${cik}/${accn.replaceAll("-", "")}`;
+    const accn = recent.accessionNumber[i], filed = recent.filingDate[i], folder = folderOf(filerOf(recent, i, cik), accn);
     if (filed < "2009-06") continue; // before machine-readable reports
     const save = (doc: string) => get.text(`${raw}/reports/${accn}.xml.gz`, `${folder}/${doc}`);
     try {

@@ -32,9 +32,13 @@ export function rows(data: ScreenerData): Row[] {
   return out.sort((a, b) => b.cap - a.cap);
 }
 
-/** One number for a group: the change in its combined value for prices, or the middle company for anything else. */
+/**
+ * One number for a group: the change in its combined value for prices, or the middle company for anything else.
+ * A company that lost over 90% has nearly always sold masses of new shares on the way down, so today's value and the fall
+ * don't say what it was worth before. A handful of those would drown out the whole sector, so they're left out.
+ */
 export function together(list: Row[], values: Value[] | undefined, price: boolean): Value {
-  const known = list.map((r) => ({ cap: r.cap, v: values?.[r.i] })).filter((x): x is { cap: number; v: number } => x.v != null && Number.isFinite(x.v) && x.v > -1);
+  const known = list.map((r) => ({ cap: r.cap, v: values?.[r.i] })).filter((x): x is { cap: number; v: number } => x.v != null && Number.isFinite(x.v) && (!price || x.v > -0.9));
   if (!known.length) return null;
   if (price) return known.reduce((t, x) => t + x.cap, 0) / known.reduce((t, x) => t + x.cap / (1 + x.v), 0) - 1;
   const v = known.map((x) => x.v).sort((a, b) => a - b), mid = v.length >> 1;

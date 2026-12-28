@@ -75,6 +75,10 @@ const LIST: [Sector, string, string][] = [
   [M, "Building materials", "CRH VMC MLM"], [M, "Specialty chemicals", "LIN APD ECL SHW PPG IFF DD ALB"], [M, "Farm chemicals & seeds", "CTVA"], [M, "Metals & mining", "FCX BHP RIO VALE SCCO TECK MP"], [M, "Gold & silver", "NEM AEM B GOLD WPM FNV KGC AU GFI"], [M, "Packaging", "AVY AMCR IP PKG SW BALL"],
   [E, "Oil majors", "XOM CVX SHEL TTE BP EQNR E PBR EC SU CVE IMO"], [E, "Oilfield services", "SLB HAL BKR"], [E, "Oil & gas pipelines", "WMB KMI OKE ENB TRP EPD ET MPLX LNG TRGP CQP VG KNTK"], [E, "Oil & gas royalties", "TPL VNOM"], [E, "Uranium", "CCJ UEC LEU NXE UUUU DNN"], [E, "Oil & gas producers", "COP EOG OXY FANG DVN EQT EXE CTRA"], [E, "Solar", "FSLR ENPH SEDG RUN NXT ARRY SHLS"],
   [U, "Power producers", "CEG VST NRG TLN OKLO SMR"], [R, "Real estate services", "CBRE CSGP Z JLL OPEN COMP"], [R, "REITs", "AMT CCI SBAC EQIX DLR IRM WY VICI PLD WELL"],
+  // Newer on the market, filed under a code that doesn't fit.
+  [I, "Aerospace & defense", "SPCX HAWK DETX"], [U, "Power producers", "XE NWCL STDN"], [U, "Multi-utilities", "BIP"], [T, "Data & payment processing", "CSQR IOND AIBZ"], [T, "Computer hardware", "IQMX QNT"],
+  [F, "Consumer & business lending", "NAVI"], [F, "Brokers & investment banks", "LCLN"], [D, "Car rental & services", "LIME"], [H, "Health services", "GMRS"], [I, "Data & credit bureaus", "MBGL"], [I, "Industrial machinery", "MFP"],
+  [S, "Soft drinks", "SUJA"], [M, "Chemicals", "VYLR"], [F, "Blank-check companies", "BCCQ ACGC ARCL APUR FXAC AMAN RACC"], [T, "Software", "LFTO DMRC"], [I, "Trucks & trailers", "ENRD"],
 ];
 const byHand = new Map<string, Place>();
 for (const [sector, industry, symbols] of LIST) for (const s of symbols.split(" ")) byHand.set(s, [sector, industry]);

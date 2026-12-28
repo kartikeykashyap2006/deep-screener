@@ -28,6 +28,7 @@ export function nextResults(r: Recent, today: string): string[] {
   if (!last || apart(last.end, today) > 220) return [];
   // An announcement can be out before the full report. It then belongs to the quarter after the last one filed.
   const out = r.form.flatMap((f, i) => (f === "8-K" && r.items?.[i]?.includes("2.02") ? [r.filingDate[i]] : [])).some((d) => d > plus(last.end, 91) && d > plus(last.day, 40));
-  // The three quarters before the last one come round again next.
-  return done.filter((q) => apart(q.end, last.end) > 60 && apart(q.end, last.end) < 300).slice(out ? 1 : 0).slice(0, 2).map((q) => plus(q.day, 364) + q.time);
+  // The three quarters before the last one come round again next, unless a new company has no such quarter yet.
+  const due = (n: number) => done.find((q) => Math.abs(apart(q.end, last.end) - 91 * (4 - n)) < 30), next = (out ? [2, 3] : [1, 2]).map(due);
+  return next[0] ? next.flatMap((q) => (q ? [plus(q.day, 364) + q.time] : [])) : [];
 }

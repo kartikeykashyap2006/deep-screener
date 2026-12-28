@@ -14,7 +14,7 @@ Most screeners show what a company looks like today. This one also shows whether
 
 ## What it does
 
-- **Screener:** about 5,200 companies and 117 measures, year-by-year track record filters, ready-made and saved screens, custom columns, CSV export, and links that reopen the same screen
+- **Screener:** about 5,500 companies, new listings included, and 117 measures, year-by-year track record filters, ready-made and saved screens, custom columns, CSV export, and links that reopen the same screen
 - **Company pages:** live price, charts from one day to full history, income statement, balance sheet, cash flow and ratios, valuation against the company's own past, dividends, financial health checks, insider trades, shares sold short since 2021, SEC filings and news
 - **What it does and where the sales come from:** each company in its own words, number of employees, and sales by product, business and region with profit and growth
 - **Returns:** what $10,000 became with dividends reinvested, next to the S&P 500, year by year, for every company and ETF, plus a table of every past price by day, week or month

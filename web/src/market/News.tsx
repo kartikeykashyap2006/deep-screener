@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { NewsItem } from "../../../shared/types.ts";
 import { getJson } from "../data.ts";
+import { stockUrl, useCatalog } from "../compare/Picker.tsx";
 import { Link, replace, useUrl } from "../nav.tsx";
 import { useUser } from "../store.ts";
 import { Loading, Segments } from "../ui.tsx";
@@ -22,7 +23,7 @@ export function joinStories(lists: { symbol: string; items: NewsItem[] }[]): Sto
   return [...seen.values()].sort((a, b) => b.time - a.time);
 }
 function useWatchNews(symbols: string[]) {
-  const [state, set] = useState<{ key: string; lists: { symbol: string; items: NewsItem[] }[]; failed: string[]; done: boolean }>(), key = symbols.join();
+  const [state, set] = useState<{ key: string; lists: { symbol: string; items: NewsItem[] }[]; failed: string[]; done: boolean }>(), [tries, setTries] = useState(0), key = symbols.join();
   useEffect(() => {
     if (!key) return;
     let live = true;
@@ -37,16 +38,16 @@ function useWatchNews(symbols: string[]) {
     };
     void Promise.all([work(), work(), work()]).then(() => { if (live) set({ key, lists, failed, done: true }); });
     return () => { live = false; };
-  }, [key]);
+  }, [key, tries]);
   const now = state?.key === key ? state : undefined;
-  return { stories: useMemo(() => joinStories(now?.lists ?? []), [now]), failed: now?.failed ?? [], done: now?.done ?? false };
+  return { stories: useMemo(() => joinStories(now?.lists ?? []), [now]), failed: now?.failed ?? [], done: now?.done ?? false, retry: () => setTries((n) => n + 1) };
 }
 
 const NEW_YORK = "America/New_York";
 export const dayOf = (time: number) => new Date(time).toLocaleDateString("en-CA", { timeZone: NEW_YORK });
 export const clock = (time: number) => new Date(time).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: NEW_YORK });
 
-export function Stories({ stories, start = 40, brief = false }: { stories: Story[]; start?: number; brief?: boolean }) {
+export function Stories({ stories, start = 40, brief = false, linkTo = (s) => `/stock/${s}` }: { stories: Story[]; start?: number; brief?: boolean; linkTo?: (symbol: string) => string }) {
   const [more, setMore] = useState(start), now = today(), days = new Map<string, Story[]>();
   for (const s of stories.slice(0, more)) { const d = dayOf(s.time), list = days.get(d); if (list) list.push(s); else days.set(d, [s]); }
   return (
@@ -60,8 +61,8 @@ export function Stories({ stories, start = 40, brief = false }: { stories: Story
               return (
                 <li key={s.url + s.title}>
                   <p className="news-title">{url ? <a href={url} target="_blank" rel="noopener noreferrer">{s.title}</a> : s.title}</p>
-                  {!brief && s.summary && <p className="news-more dim">{s.summary}</p>}
-                  <p className="small dim">{s.source}, {brief && day !== now ? `${dayName(day, "short")}, ` : ""}{clock(s.time)}{s.symbols?.map((x) => <Link key={x} className="news-tag" to={`/stock/${x}`}>{x}</Link>)}</p>
+                  {!brief && s.summary && <p className="news-more dim">{s.summary.replace(/^Key Takeaways:?\s*/, "")}</p>}
+                  <p className="small dim">{s.source}, {brief && day !== now ? `${dayName(day, "short")}, ` : ""}{clock(s.time)}{s.symbols?.map((x) => <Link key={x} className="news-tag" to={linkTo(x)}>{x}</Link>)}</p>
                 </li>
               );
             })}
@@ -91,13 +92,14 @@ function General() {
   return <p className="notice">{reason ?? (error ? "The news isn't available right now." : "No headlines right now.")} <button type="button" onClick={retry}>Try again</button></p>;
 }
 function Mine({ symbols }: { symbols: string[] }) {
-  const asked = symbols.slice(0, MOST), { stories, failed, done } = useWatchNews(asked);
+  const asked = symbols.slice(0, MOST), { stories, failed, done, retry } = useWatchNews(asked), catalog = useCatalog();
   if (!symbols.length) return <p className="notice">Your watchlist is empty. Use the star next to a company's name to add it, and its news will show up here.</p>;
   return (
     <>
       {symbols.length > MOST && <p className="dim small news-note">Showing news for the first {MOST} of your {symbols.length} companies. The rest have their own News tab.</p>}
-      {done && failed.length > 0 && <p className="dim small news-note">No answer for {failed.join(", ")}.</p>}
-      {stories.length ? <Stories stories={stories} /> : done ? <p className="notice">No recent headlines about your companies.</p> : <Loading what="Loading news about your companies…" />}
+      {done && failed.length > 0 && failed.length < asked.length && <p className="dim small news-note">No answer for {failed.join(", ")}.</p>}
+      {stories.length ? <Stories stories={stories} linkTo={(s) => (catalog.length ? stockUrl(catalog, s) : `/stock/${s}`)} /> : done && failed.length === asked.length ? <p className="notice">The news isn't available right now. <button type="button" onClick={retry}>Try again</button></p>
+        : done ? <p className="notice">No recent headlines about your companies.</p> : <Loading what="Loading news about your companies…" />}
     </>
   );
 }

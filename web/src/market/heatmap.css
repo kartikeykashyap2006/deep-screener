@@ -31,8 +31,10 @@
 .hm-list b { flex: 0 0 62px; } .hm-list .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hm-list .cap { color: var(--dim); font-size: 0.875rem; }
 .hm-listhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 22px 0 6px; }
 @media (max-width: 640px) {
-  .hm-legend ol { width: 100%; } .hm-legend li { flex: 1; width: auto; height: 30px; font-size: 0.6875rem; } .hm-controls .segments { width: 100%; } .hm-controls .segments button { min-height: 40px; flex: 1 0 auto; }
+  .hm-listhead .segments button { min-height: 44px; } .hm-back a { display: inline-flex; align-items: center; min-height: 44px; }
+  .hm-legend ol { width: 100%; } .hm-legend li { flex: 1; width: auto; height: 30px; font-size: 0.6875rem; } .hm-controls .segments { width: 100%; } .hm-controls .segments button { min-height: 44px; flex: 1 0 auto; }
   .hm-controls select { width: 100%; min-height: 44px; font-size: 16px; } .hm-controls label { flex: 1 1 calc(50% - 7px); min-width: 0; flex-direction: column; align-items: stretch; gap: 3px; } .hm-card { width: min(300px, calc(100vw - 32px)); }
 }
-.hm-tiles { position: relative; } .hm-tile { position: absolute; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px; padding: 4px; overflow: hidden; text-align: center; font-size: 12px; line-height: 1.2; background: var(--fill); color: var(--text); border: 1px solid var(--bg); border-radius: 4px; }
+.hm-tiles { position: relative; } .hm-tile { position: absolute; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 1px; padding: 4px 2px; overflow: hidden; text-align: center; font-size: 12px; line-height: 1.2; background: var(--fill); color: var(--text); border: 1px solid var(--bg); border-radius: 4px; }
 .hm-tile span { max-width: 100%; overflow-wrap: anywhere; } .hm-tile b { font-size: 0.9375rem; } .hm-tile:hover { text-decoration: none; filter: brightness(1.06); } .hm-tile:focus-visible { z-index: 1; outline-offset: -3px; outline-color: currentColor; }
+.hm-small { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-top: 6px; } .hm-small a { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; color: var(--ink); white-space: nowrap; }

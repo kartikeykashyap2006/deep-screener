@@ -24,11 +24,13 @@ const WORDS: [string, string][] = [
   ["10-K and 10-Q", "The yearly (10-K) and quarterly (10-Q) reports that US companies must send to the SEC, the US market regulator. Foreign companies send a 20-F or 40-F each year."],
   ["Sector and industry", "Sector is the broad group a company belongs to, such as Technology. Industry is narrower, such as Software."],
 ];
+/** "p/e" is one word, and "what is the price to book" is about price and book. */
+const asked = (text: string) => { const all = plain(text.replace(/\b([a-z])\s*\/\s*([a-z])\b/gi, "$1$2")), kept = all.split(" ").filter((w) => !/^(a|an|the|of|to|and|is|are|what|whats|does|mean)$/.test(w)).join(" "); return kept || all; };
 const found = (text: string, q: string) => { const words = plain(text).split(" "); return q.split(" ").every((p) => words.some((w) => w.startsWith(p))); };
 const direction = (m: Metric) => (m.better === "high" ? "Most people read higher as stronger." : m.better === "low" ? "Most people read lower as stronger." : "Neither high nor low is better by itself.");
 
 export default function Learn() {
-  const { query } = useUrl(), { data } = useScreener(), text = query.get("q") ?? "", q = useDeferredValue(plain(text));
+  const { query } = useUrl(), { data } = useScreener(), text = query.get("q") ?? "", q = useDeferredValue(asked(text));
   const groups = useMemo(() => GROUPS.map((group) => ({ group, list: METRICS.filter((m) => m.group === group && (!q || found(`${m.name} ${m.short} ${m.short.replace(/[^a-z0-9]/gi, "")} ${ALSO[m.id] ?? ""}`, q))) })).filter((g) => g.list.length), [q]);
   const words = WORDS.filter(([w, meaning]) => !q || found(`${w} ${meaning.split(":")[0]}`, q));
   return (

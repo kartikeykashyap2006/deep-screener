@@ -1,6 +1,7 @@
 // Companies outside the US: builds statements from their 20-F and 40-F facts in their own currency, and
 // works out how many ordinary shares one US-listed share stands for.
 // `node --env-file=.env pipeline/foreign.ts --fetch` downloads the cover pages this needs (resumable).
+import { filerOf, folderOf } from "./listed.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { usdRate } from "./fx.ts";
@@ -149,6 +150,7 @@ export function findMentions(text: string): string[] {
 export const HAND: Record<number, number> = {
   1039765: 1, // ING
   924613: 1, // Nokia
+  1806524: 32500, // Lion Group: the cover also tells of the older ratio of one
   1190723: 2, // Tenaris
   1335730: 0.2, // Mizuho: the cover still says two, from before its ten-for-one share consolidation in 2020
   1061736: 50, // Femsa: 10 units of 5 shares
@@ -414,7 +416,7 @@ async function fetchCovers() {
   };
   const save = (file: string, data: string | Buffer) => { writeFileSync(`${file}.tmp`, data); renameSync(`${file}.tmp`, file); };
 
-  const seen = new Set<number>(), queue: { cik: number; symbol: string; filing: Omit<Cover, "securities" | "shares">; doc: string; abroad10K: boolean }[] = [];
+  const seen = new Set<number>(), queue: { cik: number; filer: number; symbol: string; filing: Omit<Cover, "securities" | "shares">; doc: string; abroad10K: boolean }[] = [];
   let waiting = 0;
   for (const [cik, , symbol, exchange] of JSON.parse(gz(`${RAW}/tickers.json.gz`)).data) {
     if (!["Nasdaq", "NYSE", "CBOE", "TXSE"].includes(exchange) || seen.has(cik)) continue;
@@ -427,15 +429,15 @@ async function fetchCovers() {
     // Some companies abroad file 10-Ks and still trade as depositary shares (BeOne, for one).
     const abroad = [s.stateOfIncorporation, s.addresses?.business?.stateOrCountry, s.addresses?.business?.countryCode].some((c) => /^[A-Z]\d$/.test(c ?? ""));
     if (r.form[i] === "10-K" && !abroad) continue;
-    queue.push({ cik, symbol, abroad10K: r.form[i] === "10-K", doc: r.primaryDocument[i], filing: { accn: r.accessionNumber[i], form: r.form[i], filed: r.filingDate[i], period: r.reportDate[i] } });
+    queue.push({ cik, filer: filerOf(r, i, cik), symbol, abroad10K: r.form[i] === "10-K", doc: r.primaryDocument[i], filing: { accn: r.accessionNumber[i], form: r.form[i], filed: r.filingDate[i], period: r.reportDate[i] } });
   }
   queue.sort((a, b) => Number(a.abroad10K) - Number(b.abroad10K));
   console.log(`${queue.length} companies; ${waiting} not looked up yet`);
 
   let covers = 0, texts = 0, reports = 0, done = 0;
   const failed: string[] = [];
-  for (const { cik, symbol, filing, doc, abroad10K } of queue) {
-    const folder = `https://www.sec.gov/Archives/edgar/data/${cik}/${filing.accn.replaceAll("-", "")}`, file = `${ADR}/${cik}.json`;
+  for (const { cik, filer, symbol, filing, doc, abroad10K } of queue) {
+    const folder = folderOf(filer, filing.accn), file = `${ADR}/${cik}.json`;
     try {
       let cover = coverOf(cik);
       if (cover?.accn !== filing.accn) {
@@ -489,7 +491,7 @@ async function fetchInterim() {
       }
     }
   };
-  const queue: { cik: number; symbol: string; doc: string; report: Report }[] = [], seen = new Set<number>();
+  const queue: { cik: number; filer: number; symbol: string; doc: string; report: Report }[] = [], seen = new Set<number>();
   for (const [cik, , symbol, exchange] of JSON.parse(gz(`${RAW}/tickers.json.gz`)).data) {
     const file = `${RAW}/submissions/${cik}.json.gz`, factsFile = `${RAW}/facts/${cik}.json.gz`;
     if (!["Nasdaq", "NYSE", "CBOE", "TXSE"].includes(exchange) || seen.has(cik) || !existsSync(file) || !existsSync(factsFile)) continue;
@@ -499,13 +501,13 @@ async function fetchInterim() {
     if (!mine.length) continue;
     const have = new Set<string>();
     for (const tags of Object.values(JSON.parse(gz(factsFile)).facts ?? {}) as Facts[]) for (const { units } of Object.values(tags)) for (const list of Object.values(units)) for (const f of list) have.add(f.accn);
-    for (const i of mine) if (!have.has(r.accessionNumber[i])) queue.push({ cik, symbol, doc: r.primaryDocument[i], report: { accn: r.accessionNumber[i], form: r.form[i], filed: r.filingDate[i] } });
+    for (const i of mine) if (!have.has(r.accessionNumber[i])) queue.push({ cik, filer: filerOf(r, i, cik), symbol, doc: r.primaryDocument[i], report: { accn: r.accessionNumber[i], form: r.form[i], filed: r.filingDate[i] } });
   }
   const saved = new Map<number, Report[]>(), failed: string[] = [];
   let read = 0, empty = 0;
   const work = async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
-      const { cik, symbol, doc, report } = job, file = `${INTERIM}/${report.accn}.json.gz`, folder = `https://www.sec.gov/Archives/edgar/data/${cik}/${report.accn.replaceAll("-", "")}`;
+      const { cik, filer, symbol, doc, report } = job, file = `${INTERIM}/${report.accn}.json.gz`, folder = folderOf(filer, report.accn);
       try {
         if (!existsSync(file)) {
           let xml = /\.html?$/.test(doc) ? await get(`${folder}/${doc.replace(/\.html?$/, "_htm.xml")}`) : null;

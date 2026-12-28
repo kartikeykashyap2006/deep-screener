@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { InsiderBuy, InsiderYears, Value } from "../shared/types.ts";
 import { casing, parseForm4 } from "../worker/sec.ts";
+import { PREDECESSORS } from "./predecessors.ts";
 import type { Bar } from "./metrics.ts";
 import type { Split } from "./statements.ts";
 
@@ -75,7 +76,7 @@ async function download() {
   const contact = process.env.SEC_CONTACT;
   if (!contact) throw new Error("Set SEC_CONTACT in .env (see .env.example)");
   mkdirSync(DIR, { recursive: true });
-  const headers = { "User-Agent": `Deep Screener ${contact}` }, wanted = new Set((JSON.parse(readFileSync("data/raw/universe.json", "utf8")) as { cik: number }[]).map((c) => c.cik));
+  const headers = { "User-Agent": `Deep Screener ${contact}` }, wanted = new Set((JSON.parse(readFileSync("data/raw/universe.json", "utf8")) as { cik: number }[]).flatMap((c) => [c.cik, ...(PREDECESSORS[c.cik] ?? [])]));
   const page = await (await fetch(PAGE, { headers })).text(), bundles = [...page.matchAll(/href="([^"]+\/(\d{4}q\d)_form345\.zip)"/g)].map((m) => ({ url: new URL(m[1], SITE).href, id: m[2] }));
   if (!bundles.length) throw new Error("The SEC's list of insider bundles couldn't be read");
   for (const { url, id } of bundles) {
@@ -154,10 +155,14 @@ export function insiderSummary(deals: Deal[], today: string): { values: Record<"
     values: { insiderBuys: sum(buys), insiderBuyers: new Set(buys.map((d) => d.owner)).size, insiderSells: sum(half.filter((d) => !d.buy)) },
     ...(years.length && { years: { first, bought: years.map((y) => sum(of(y, true))), sold: years.map((y) => sum(of(y, false))), buyers: years.map((y) => new Set(of(y, true).map((d) => d.owner)).size), sellers: years.map((y) => new Set(of(y, false).map((d) => d.owner)).size) } }),
     recent: deals.filter((d) => d.buy && d.date > ago(today, 92) && d.date <= today && (d.value ?? 0) >= 10_000).map((d) => ({
-      date: d.date, name: d.name, role: d.role, ...(d.far && { far: true as const }), shares: Math.round(d.shares), value: Math.round(d.value!), accn: d.accn, cik: d.cik,
+      date: d.date, name: d.name, who: parseInt(d.owner), role: d.role, ...(d.far && { far: true as const }), shares: Math.round(d.shares), value: Math.round(d.value!), accn: d.accn, cik: d.cik,
     })),
   };
 }
-export const dealsOf = (cik: number): Deal[] | undefined => (existsSync(`${DIR}/co/${cik}.json.gz`) ? gz(`${DIR}/co/${cik}.json.gz`) : undefined);
+/** One company's trades, also those reported under an older number. */
+export function dealsOf(cik: number): Deal[] | undefined {
+  const lists = [cik, ...(PREDECESSORS[cik] ?? [])].map((c) => `${DIR}/co/${c}.json.gz`).filter((f) => existsSync(f)).map((f) => gz(f) as Deal[]);
+  return lists.length > 1 ? lists.flat().sort((a, b) => b.date.localeCompare(a.date)) : lists[0];
+}
 
 if (import.meta.main) { if (!process.argv.includes("--build")) await download(); build(); }

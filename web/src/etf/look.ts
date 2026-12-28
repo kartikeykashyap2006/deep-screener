@@ -22,15 +22,25 @@ export function lookThrough(stocks: [string, number][], data: ScreenerData, main
   return { pe: enough(peWeight, peWeight / earnings), growth: enough(growthWeight, growth / growthWeight), roe: enough(roeWeight, profit / book) };
 }
 
+const SHARES = /^(Stocks|Preferred shares)$/, DEBT = /bonds$|^US Treasuries$|^Loans$/;
+/** Shares, bonds or cash, when nearly all of a fund is one of them. Judged on the whole fund, not only the holdings we list. */
+export function mainly(f: EtfFile): "shares" | "bonds" | "cash" | undefined {
+  const types = f.types ?? [], sum = (like: RegExp) => types.reduce((s, [t, w]) => s + (like.test(t) ? w : 0), 0), other = types.reduce((s, [t, w]) => s + (SHARES.test(t) || DEBT.test(t) || /^Cash/.test(t) ? 0 : Math.abs(w)), 0);
+  if (other > 0.05) return;
+  return sum(SHARES) > 0.9 ? "shares" : sum(DEBT) > 0.9 ? "bonds" : sum(/^Cash/) > 0.9 ? "cash" : undefined;
+}
+
 export type Shared = { key: string; symbol?: string; name: string; a: number; b: number };
 /**
  * What two funds both hold. The overlap adds up the smaller of the two weights for each shared holding.
  * `seen` is how much of the less visible fund our lists cover: large bond and foreign funds hold thousands of things we don't list.
  */
 export function overlap(a: EtfFile, b: EtfFile): { shared: Shared[]; total: number; seen: number } {
+  // Cash is no more than change in most funds. When both hold mostly Treasury bills, the bills are what there is to compare.
+  const left = mainly(a) === "cash" && mainly(b) === "cash" ? /^Contracts/ : /^(Cash|Contracts)/;
   const listed = (f: EtfFile) => {
     const m = new Map<string, { symbol?: string; name: string; w: number }>();
-    for (const t of f.top) if (t.weight > 0 && !/^(Cash|Contracts)/.test(t.type ?? "")) { const key = t.symbol ?? t.id ?? t.name.toLowerCase(), had = m.get(key); if (had) had.w += t.weight; else m.set(key, { symbol: t.symbol, name: t.name, w: t.weight }); }
+    for (const t of f.top) if (t.weight > 0 && !left.test(t.type ?? "")) { const key = t.symbol ?? t.id ?? t.name.toLowerCase(), had = m.get(key); if (had) had.w += t.weight; else m.set(key, { symbol: t.symbol, name: t.name, w: t.weight }); }
     for (const [s, w] of f.more ?? []) { const had = m.get(s); if (had) had.w += w; else m.set(s, { symbol: s, name: s, w }); }
     return m;
   };

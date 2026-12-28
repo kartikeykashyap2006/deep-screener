@@ -24,7 +24,11 @@ export function Race({ symbols, slots, range, onRange }: { symbols: string[]; sl
     const lines: Line[] = prices.map((v, i) => ({ id: ready[i], name: ready[i], values: rebase(v), color: `ch-${slots[ready[i]]}` }));
     return { t: t.slice(from), prices, lines, late: from ? ready[first.indexOf(Math.max(...first))] : null };
   }, [charts, symbols, slots]);
-  const label = useMemo(() => dateLabel(at), [at]), axis = useMemo(() => (i: number) => (view ? label(view.t[i]) : ""), [view, label]);
+  const label = useMemo(() => dateLabel(at), [at]), axis = useMemo(() => {
+    // A company listed this year would otherwise get the same year under every mark.
+    const mark = view && long(at) && view.t.at(-1)! - view.t[0] < 2 * 366 * 86400 ? dateLabel("1Y") : label;
+    return (i: number) => (view ? mark(view.t[i]) : "");
+  }, [view, label, at]);
   const missing = [...failed, ...symbols.filter((s) => charts[s] && charts[s].points.length < 2)];
   const waiting = symbols.some((s) => !charts[s] && !failed.includes(s));
   return (

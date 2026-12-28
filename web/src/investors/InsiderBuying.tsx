@@ -23,7 +23,7 @@ export default function InsiderBuying() {
   const groups = useMemo(() => {
     const caps = new Map((table?.symbol ?? []).map((s, i) => [s, valueOf(table!, "marketCap", i)])), by = new Map<string, Deal[]>();
     for (const d of data?.deals ?? []) if ((far || !d.far) && (small || !table || (caps.get(d.symbol) ?? 0) >= 3e8)) by.set(d.symbol, [...(by.get(d.symbol) ?? []), d]);
-    const list = [...by.values()].map((deals) => ({ symbol: deals[0].symbol, company: deals[0].company, deals, people: new Set(deals.map((d) => d.name)).size, value: deals.reduce((s, d) => s + d.value, 0), last: deals[0].date, cap: caps.get(deals[0].symbol) ?? null }));
+    const list = [...by.values()].map((deals) => ({ symbol: deals[0].symbol, company: deals[0].company, deals, people: new Set(deals.map((d) => d.who)).size, value: deals.reduce((s, d) => s + d.value, 0), last: deals[0].date, cap: caps.get(deals[0].symbol) ?? null }));
     return list.sort((a, b) => (sort === "many" ? b.people - a.people || b.value - a.value : sort === "value" ? b.value - a.value : b.last.localeCompare(a.last) || b.value - a.value));
   }, [data, table, sort, far, small]);
   if (error) return <Failed error={error} retry={retry} />;

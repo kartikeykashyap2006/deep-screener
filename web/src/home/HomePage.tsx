@@ -1,6 +1,7 @@
 // The first page: the market, your companies, and places to start. Sections with nothing to show stay out of the way.
 import { useMemo, type ReactNode } from "react";
-import type { EarningsEvent, MiniQuote, NewsItem, ScreenerData, Value } from "../../../shared/types.ts";
+import type { EarningsEvent, EtfEntry, IndexEntry, MiniQuote, NewsItem, ScreenerData, Value } from "../../../shared/types.ts";
+import { useJson } from "../data.ts";
 import { date, fixed, NONE, short } from "../format.ts";
 import { rows, savedPalette, SHADES } from "../market/heat.ts";
 import { SectorTiles } from "../market/HeatMap.tsx";
@@ -101,16 +102,19 @@ const Start = () => (
 
 function Watched({ symbols, data }: { symbols: string[]; data?: ScreenerData }) {
   const shown = symbols.slice(0, 8), { data: quotes, failed } = usePolled<Record<string, MiniQuote>>(`/api/quotes?symbols=${shown.map(encodeURIComponent).join(",")}`, 30_000);
-  const saved = shown.some((s) => !quotes?.[s]) && (failed || quotes) && data;
+  const saved = (failed || quotes) && data && shown.some((s) => !quotes?.[s] && indexOf(data, s) >= 0);
+  // Funds and second share classes aren't in the company table. Their names are in two other files, loaded only when needed.
+  const others = !!data && shown.some((s) => indexOf(data, s) < 0), { data: funds } = useJson<EtfEntry[]>(others ? "/data/etfs.json" : null, 3600_000), { data: companies } = useJson<IndexEntry[]>(others ? "/data/index.json" : null);
+  const other = (s: string) => { const c = companies?.find((c) => c.aliases.includes(s)); return c ? { name: c.name, page: "stock" } : { name: funds?.find((f) => f.symbol === s)?.name ?? "", page: "etf" }; };
   return (
     <Part title="My watchlist" more={["/watchlist", symbols.length > shown.length ? `See all ${symbols.length}` : "Open"]}>
       <ul className="home-list">
         {shown.map((s) => {
-          const i = data ? indexOf(data, s) : -1, q = quotes?.[s], price = q?.price ?? (data && i >= 0 && (failed || quotes) ? valueOf(data, "price", i) : null);
+          const i = data ? indexOf(data, s) : -1, away = data && i < 0 ? other(s) : null, q = quotes?.[s], price = q?.price ?? (data && i >= 0 && (failed || quotes) ? valueOf(data, "price", i) : null);
           const change = q ? q.price / q.previousClose - 1 : data && i >= 0 && (failed || quotes) ? valueOf(data, "change1D", i) : null;
           return (
             <li key={s}><Star symbol={s} />
-              <Link className="home-row home-watch" to={`/${data && i < 0 ? "etf" : "stock"}/${s}`}><b>{s}</b><span className="home-who">{data && i >= 0 ? data.name[i] : ""}</span>{q?.spark && <Sparkline points={q.spark} width={72} height={24} up={(change ?? 0) >= 0} />}<span className="home-num">{price == null ? NONE : `$${fixed(price)}`}</span><span className="home-num home-move"><Change value={change} /></span></Link>
+              <Link className="home-row home-watch" to={`/${away?.page ?? "stock"}/${s}`}><b>{s}</b><span className="home-who">{data && i >= 0 ? data.name[i] : away?.name}</span>{q?.spark && <Sparkline points={q.spark} width={72} height={24} up={(change ?? 0) >= 0} />}<span className="home-num">{price == null ? NONE : `$${fixed(price)}`}</span><span className="home-num home-move"><Change value={change} /></span></Link>
             </li>
           );
         })}

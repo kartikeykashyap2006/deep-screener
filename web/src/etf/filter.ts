@@ -27,7 +27,7 @@ export const START: View = { q: "", kind: "", issuer: "", assets: "", yield: "",
 export function readView(p: URLSearchParams): View {
   const sort = SORTS.find(([id]) => id === p.get("sort"))?.[0] ?? "assets", dir = p.get("dir");
   const of = (k: string, list: readonly (readonly [string, string])[]) => (list.some(([v]) => v === p.get(k)) ? p.get(k)! : "");
-  return { q: p.get("q") ?? "", kind: p.get("kind") ?? "", issuer: p.get("issuer") ?? "", assets: of("assets", MIN_ASSETS), yield: of("yield", MIN_YIELD), ret: of("ret", MIN_RETURN), sort, desc: dir ? dir === "desc" : sort !== "symbol" };
+  return { q: p.get("q") ?? "", kind: GROUPS.some(([g, kinds]) => g === p.get("kind") || kinds.includes(p.get("kind") ?? "")) ? p.get("kind")! : "", issuer: p.get("issuer") ?? "", assets: of("assets", MIN_ASSETS), yield: of("yield", MIN_YIELD), ret: of("ret", MIN_RETURN), sort, desc: dir ? dir === "desc" : sort !== "symbol" };
 }
 export function viewUrl(v: View): string {
   const p = new URLSearchParams();

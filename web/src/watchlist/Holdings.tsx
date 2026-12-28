@@ -17,7 +17,8 @@ export function HoldingsTab({ catalog, quotes, error, tell, linkTo, nameOf }: { 
   const { holdings } = useUser(), { data } = useScreener(), [form, setForm] = useState<Holding | "new" | null>(null), [problem, setProblem] = useState(""), file = useRef<HTMLInputElement>(null);
   const rows = useMemo(() => positions(holdings, quotes).sort((a, b) => (b.value ?? -1) - (a.value ?? -1)), [holdings, quotes]), sum = totals(rows);
   const groups = useMemo(() => {
-    const kinds = new Map(catalog.map((c) => [c.symbol, c]));
+    // Other share classes, such as GOOG, are listed under the company's main ticker.
+    const kinds = new Map(catalog.flatMap((c) => [c.symbol, ...c.aliases].map((s) => [s, c] as const)));
     return split(rows, (s) => { const r = data ? indexOf(data, s) : -1, c = kinds.get(s); return (r >= 0 && data!.sector[r]) || c?.sector || (c?.kind === "etf" ? "Funds" : "Funds and others"); });
   }, [rows, data, catalog]);
   const load = async (f: File | undefined) => {
@@ -49,7 +50,7 @@ export function HoldingsTab({ catalog, quotes, error, tell, linkTo, nameOf }: { 
       <div><dt>Today</dt><dd><Signed value={sum.day} ratio={sum.dayRatio} /></dd></div>
       <div><dt>Total gain</dt><dd><Signed value={sum.gain} ratio={sum.gainRatio} /></dd></div>
     </dl>
-    {(sum.noPrice > 0 || sum.noCost > 0) && <p className="dim small">{sum.noPrice > 0 && `${sum.noPrice} without a price aren't counted. `}{sum.noCost > 0 && `${sum.noCost} without a cost aren't part of the total gain.`}</p>}
+    {(sum.noPrice > 0 || sum.noCost > 0) && <p className="dim small">{sum.noPrice > 0 && `${sum.noPrice === 1 ? "1 holding has no price, so it isn't" : `${sum.noPrice} holdings have no price, so they aren't`} counted. `}{sum.noCost > 0 && `${sum.noCost === 1 ? "1 holding has no cost, so it isn't" : `${sum.noCost} holdings have no cost, so they aren't`} part of the total gain.`}</p>}
     {error && <p className="dim small" role="status">{error} The last known prices are shown.</p>}
     {actions}{editor}{problem && <p className="dim small" role="status">{problem}</p>}
     <div className="scroll">
@@ -84,7 +85,7 @@ function HoldingForm({ start, catalog, onClose, onRemove }: { start?: Holding; c
       <div className="wl-field">{symbol ? <><span>Company or fund</span><span className="wl-chosen"><b>{symbol}</b>{!start && <button type="button" onClick={() => setSymbol("")}>Change</button>}</span></> : <><span>Company or fund</span><Picker catalog={catalog} any label="Company or fund" placeholder="Name or ticker" onPick={setSymbol} /></>}</div>
       <label>Shares<input inputMode="decimal" autoComplete="off" value={shares} onChange={(e) => setShares(e.target.value)} /></label>
       <label>Average cost per share<input inputMode="decimal" autoComplete="off" placeholder="Optional" value={cost} onChange={(e) => setCost(e.target.value)} /></label>
-      <label>Date bought<input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+      <label>Date bought<input type="date" max={new Date().toLocaleDateString("en-CA")} value={date} onChange={(e) => setDate(e.target.value)} /></label>
       {hint && <p className="dim small" role="status">{hint}</p>}
       <div className="wl-tools"><button className="primary" disabled={!ready}>Save</button><button type="button" onClick={onClose}>Cancel</button>{start && <button type="button" className="quiet" onClick={() => onRemove(start)}>Delete</button>}</div>
     </form>

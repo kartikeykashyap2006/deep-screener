@@ -19,7 +19,7 @@ export const AboutCompany = memo(function AboutCompany({ company, revenue, incom
       <h2 id="about-company">What it does</h2>
       {a.text && <p>{a.text}</p>}
       <dl>{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      <p className="dim small">{a.text ? "In the company's own words, shortened, from" : "From"} its <a href={link} target="_blank" rel="noreferrer">yearly report</a> of {date(a.filed)}.</p>
+      <p className="dim small">{a.text ? "In the company's own words, shortened, from" : "From"} its <a href={link} target="_blank" rel="noreferrer">{/^(10-K|20-F|40-F)/.test(a.form) ? "yearly report" : /^[SF]-4/.test(a.form) ? "merger papers" : "prospectus"}</a> of {date(a.filed)}.</p>
     </section>
   );
 });

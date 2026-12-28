@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { About } from "../shared/types.ts";
+import { filerOf, folderOf } from "./listed.ts";
 import { companyName } from "./names.ts";
 
 const RAW = "data/raw", DIR = `${RAW}/about`;
@@ -45,11 +46,12 @@ export function sentences(text: string): string[] {
 }
 const STAFF = /\b(?:employees|associates|team members|colleagues|people|persons|teammates|workforce|professionals|staff|individuals|headcount|partners|crew ?members)\b/i;
 /** What to keep of a report's words. */
-export function openingOf(text: string, name: string, symbol = ""): Pick<Opening, "text" | "people" | "says"> {
+/** `offer`: a prospectus, which has pages of legal words before it comes to the business. */
+export function openingOf(text: string, name: string, symbol = "", offer = false): Pick<Opening, "text" | "people" | "says"> {
   const part = businessPart(text), over = part?.slice(0, 400000).match(/\n\s*(?:item )?(?:4\.? ?)?b\W{0,3}\s*business overview\W{0,3}\n/i), all = sentences(text), self = SELF(namesOf(name, symbol, part ?? text));
   return {
     text: `${part?.slice(0, 12000) ?? ""}${over && over.index! > 6000 ? `\n${part!.slice(over.index! + over[0].length, over.index! + 6000)}` : ""}`,
-    says: all.filter((s) => s.length < 600 && self.test(s)).slice(0, 12),
+    says: all.filter((s) => s.length < 600 && self.test(s) && (!offer || !LEGAL.test(s))).slice(0, offer ? 30 : 12),
     people: [...new Set(all.filter((s) => s.length < 700 && STAFF.test(s) && /\d{2}/.test(s) && /\b(?:employ|had|have|has|total|approximately|consist|compris|workforce|headcount)/i.test(s)))].slice(0, 30),
   };
 }
@@ -68,7 +70,7 @@ export function namesOf(name: string, symbol = "", text = ""): string[] {
   return [...new Set([first, ...(word.length > 3 ? [word] : []), ...(symbol.length > 1 ? [symbol] : []), ...given.map((n) => n.replace(/^the /i, ""))])];
 }
 const SELF = (names: string[]) => { const known = `(?:The )?(?:${names.map(anyCase).join("|")})`; return new RegExp(`^(?:At |As )?(?:${known}(?![a-z])(?:,? (?:Inc|Corp|Corporation|Company|Companies|Co|Ltd|Limited|plc|PLC|Holdings?|Group|N\\.?V|S\\.?A|AG|SE|L\\.?P|LLC|L\\.L\\.C|Trust|Bancorp|International|Incorporated|Partners|Technologies|and Company|& Co|S\\.p\\.A|ASA|A/S|AB|Oyj)\\.?){0,4}[\u00ae\u2122*\\d]?(?: and (?:its|our) (?:[a-z-]+ ){0,2}subsidiaries)?(?:, an? [^,]{3,70}(?:corporation|company)[^,]{0,40}(?=,))?|We|The (?:Company|Group|Firm|Corporation|Bank|Trust|Partnership|Fund)|Our (?:company|business)|(?:${known}[\u2019']s\\W{0,2}|Our|The (?:Company|Group)[\u2019']s) (?:principal|primary|main|core) (?:business|activity|activities|operations)),? (?:\\([^)]{2,300}\\),? )?(?:(?:together with|along with|through|and) (?:its|our) [^,]{3,60}, )?(?:${DOES})\\b`); };
-const LEGAL = /incorporated (?:in|under|on)|was (?:formed|founded|established|incorporated|organized)|exempted company|registered (?:number|office|address)|telephone|principal (?:executive )?offices?|stock exchange|nasdaq|ticker|fiscal year|annual report|this (?:report|form)|forward.looking|refer(?:s|red)? to|subject to|not (?:a|an) |shell company|smaller reporting|emerging growth company|accelerated filer|internal control|risk|exposed|lawsuit|material(?:ly)? advers|dividends? (?:on|to)|estimates? (?:and|of)|consolidated financial|accounting|believes?|tax(?:ed|able)? (?:as|purposes)|elect(?:ed)? to|website|trademark|equal opportunity|compet(?:e|itive) (?:in|for)|committed to|party to|holding company (?:with no|whose)|dependent|licensee|initial member|issuer|party to|hybrid work|majority.owned|culture|employees|reportable segments|reputation|\balso\b|training|personnel|benefits|associates|talent|lessee|member of the|successor|Exchange Act|ultimate parent|beneficiar|focused on (?:identifying|building|key growth)|wholly.owned subsidiary|required|seasonal|headquarters|headquartered in [^.]*\.$/i;
+const LEGAL = /incorporated (?:in|under|on)|was (?:formed|founded|established|incorporated|organized)|exempted company|registered (?:number|office|address)|telephone|principal (?:executive )?offices?|stock exchange|nasdaq|ticker|fiscal year|annual report|this (?:report|form)|forward.looking|refer(?:s|red)? to|subject to|not (?:a|an) |shell company|smaller reporting|emerging growth company|accelerated filer|internal control|risk|exposed|lawsuit|material(?:ly)? advers|dividends? (?:on|to)|estimates? (?:and|of)|consolidated financial|accounting|believes?|tax(?:ed|able)? (?:as|purposes)|elect(?:ed)? to|website|trademark|equal opportunity|compet(?:e|itive) (?:in|for)|committed to|party to|holding company (?:with no|whose)|(?<!in)dependent|independent (?:\w+ )?(?:bottl|agent|agenc|broker|distributor|contractor|dealer|retailer|physician|third|wholesaler|sales|associat|representative|registered|director|system)|profit margins|licensee|initial member|issuer|party to|hybrid work|majority.owned|culture|employees|reportable segments|reputation|\balso\b|training|personnel|benefits|associates|talent|lessee|member of the|successor|Exchange Act|ultimate parent|beneficiar|focused on (?:identifying|building|key growth)|wholly.owned subsidiary|required|seasonal|headquarters|headquartered in [^.]*\.$/i;
 /** Words that name a trade. A sentence without one says little about what a company does. */
 const TRADE = /\b(?:provider|manufactur\w+|retail\w*|brewer|bank\w*|bio\w+|pharma\w+|therap\w+|medicines?|drugs?|vaccines?|platforms?|software|cloud|computing|computers?|internet|online|commerce|marketplace|e-?commerce|network\w*|cyber\w*|data|analytics|technolog(?:y|ies)|solutions|services|products|insur\w+|reinsur\w+|semiconductors?|chips?|circuits?|energy|oil|gas|pipelines?|refin\w+|coal|uranium|solar|wind|power|utilit(?:y|ies)|electric\w*|water|waste|restaurants?|coffee|food|snacks?|beverages?|drinks?|beer|wine|tobacco|stores|apparel|footwear|furniture|homebuild\w*|homes|housing|REIT|real estate|propert(?:y|ies)|apartments?|offices?|warehouses?|centers|hotels?|resorts?|casinos?|gaming|games|cruises?|travel|airlines?|aircraft|aerospace|defense|space|satellites?|vehicles?|trucks?|cars?|automotive|rail\w*|freight|shipping|vessels?|logistics|transport\w*|medical|devices?|health\w*|hospitals?|diagnostics?|dental|veterinary|animal|equipment|machin\w+|tools|components|industrial|construction|engineering|building|materials|chemicals?|plastics?|packaging|paper|steel|metals?|alumin\w+|copper|gold|silver|lithium|mining|miner|mines?|explor\w+|agricultur\w+|farm\w*|seeds?|fertili[sz]\w+|media|entertainment|advertis\w+|film|television|music|publish\w+|education\w*|schools?|staffing|consult\w+|payments?|diverse|streaming|storage|identity|lending|loans?|credit|mortgages?|asset|assets|invest\w+|wealth|broker\w*|exchanges?|financ\w+|fintech|crypto\w*|bitcoin|telecom\w*|wireless|broadband|communications?|cosmetics|beauty|toys|jewel\w+|consumer|household|security|robot\w*|lasers?|sensors?|optical|imaging|batter(?:y|ies)|hydrogen|nuclear|acquisition|blank check|merger)\b/gi;
 /** Leans on the sentence before it, or describes the market and not the company. */
@@ -77,18 +79,27 @@ const uneven = (s: string) => s.split("(").length !== s.split(")").length || s.s
 const tidy = (s: string) => s.replace(/\s*\[[A-Z\d]{1,2}\]|(?<=\w)[*†]+/g, "").replace(/(\w)\(s\)/g, "$1s").replace(/\s*\([^)]*\b(?:the (?:Company|Group|Firm|Bank|Corporation)|we|us|our)\b[^)]*\)/g, "").replace(/\s*\((?=[^)]*(?:[\u201c\u201d"]|collectively|together with|NYSE|Nasdaq|formerly|hereinafter))[^)]*\)/gi, "").replace(/, (?:an? )?[^,]{0,60}\bincorporated (?:in|under)[^,]*(?:, [A-Z]\w+)?,/, "").replace(/,? (?:together|along) with (?:its|our) (?:consolidated |wholly.owned )?subsidiaries(?: and affiliates)?(?:,|(?= (?:is|are) ))/i, "").replace(/^(?:Overview|General|Introduction|Business|Our (?:Company|Business)|Company Overview)[.:\u2014 -]+(?=[A-Z])/, "").replace(/[\u00ae\u2122]/g, "").replace(/^(?:Founded|Established|Formed|Incorporated|Headquartered|Based|Organized|Since|With|Through|As an?)\b[^.]{3,120}?, (?=(?:[A-Z][a-z]+|we|the company) (?:[A-Z][\w.]* ){0,3}(?:is|are|provides?|designs?|develops?|operates?|offers?|manufactures?)\b)/, "").replace(/^(?:we|the company)\b/, (w) => w[0].toUpperCase() + w.slice(1).replace("company", "Company")).replace(/^We believe (?:that )?(?=\S+ (?:\S+ ){0,5}(?:is|are) )/, "").replace(/, (?:which is )?(?:headquartered|based) in [A-Z][\w. ]+(?:, [A-Z][\w. ]+)?,/, "")
   .replace(/^((?:\S+ ){1,8}?)(?:was|were) (?:incorporated|founded|formed|organized|established)\b[^.]{0,140}?,? and (?:currently |today )?(?=(?:is|are|provides?|designs?|develops?|operates?|serves|offers) )/, "$1").replace(/\s+([,.;])/g, "$1").replace(/\s{2,}/g, " ").trim();
 
+/** The sentences to show where the rules below pick a lesser one, by how they start. An empty list shows none. */
+const PICK: Record<string, string[]> = {
+  SPCX: ["SpaceX designs, manufactures, launches, and operates the world", "We operate the world’s largest and most advanced space-based internet broadband service.", "We operate a highly vertically integrated AI platform spanning"],
+  CBRS: ["Cerebras is an artificial intelligence"], BSP: ["We own and operate a diversified portfolio of digital businesses.", "We sell term-based access"], REF: ["Reformation is a premium sustainable womenswear brand"],
+  YSWY: ["Yesway is a U.S.-based convenience store operator", "We operate our portfolio primarily under two"], LIME: ["Lime is the largest global shared micromobility business.", "Lime provides convenient"], IMC: ["We are a mineral exploration and development company"], JMKE: [], BBCI: [], AVEX: [],
+};
+/** Sentences of a prospectus that are about the offer, the structure or the dangers. */
+const OFFER = /history of financial losses|sole managing member|holding company|\bVIE\b|highly speculative|third-party suppliers|\bno mines\b|Series B Units|exploratory activities|step-up|operating losses/i;
 /** One or two sentences of the report that say what the company does. */
-export function describe(o: Pick<Opening, "text" | "says">, name: string, symbol = ""): string | null {
-  const self = SELF(namesOf(name, symbol, o.text)), opening = sentences(o.text).map(tidy);
+export function describe(o: Pick<Opening, "text" | "says"> & { form?: string }, name: string, symbol = ""): string | null {
+  const self = SELF(namesOf(name, symbol, o.text)), opening = sentences(o.text).map(tidy), offer = !!o.form && !/^(?:10-K|20-F|40-F)/.test(o.form);
+  if (offer && PICK[symbol]) return PICK[symbol].flatMap((start) => [...opening, ...o.says.map(tidy)].find((s) => s.startsWith(start)) ?? []).join(" ") || null;
   // Best is a sentence near the top that says what the company is, in words that name a trade.
   const rate = (s: string, place: number) => {
-    if (!self.test(s) || LEANS.test(s) || LEGAL.test(s.replace(/have approximately [\d,]+ employees/, "")) || s.length < 45 || s.length > 420 || !/[.!]$/.test(s) || uneven(s)) return -9;
+    if (!self.test(s) || (offer && OFFER.test(s)) || LEANS.test(s) || LEGAL.test(s.replace(/have approximately [\d,]+ employees/, "")) || s.length < 45 || s.length > 420 || !/[.!]$/.test(s) || uneven(s)) return -9;
     const is = /^.{0,90}?\b(?:is|are) (?:a|an|the|one of|among|engaged|primarily|principally)\b/i.test(s) && !/^(?:We|The Company) (?:is|are) focused/.test(s), trade = Math.min(3, new Set((s.match(TRADE) ?? []).map((w) => w.toLowerCase())).size), top = /\b(?:leading|largest|leaders?|global)\b/i.test(s) ? 1 : 0;
     // "We offer…" is only about the whole company when it comes early.
     return !trade || (!is && place > 12) ? -9 : trade + (is ? 2.5 : 1.2) + top - place * 0.07 - Math.max(0, s.length - 260) / 60;
   };
   let place = 0;
-  const ranked = [...opening.map((s, i) => [rate(s, s.length > 45 ? place++ : place), s, i] as const), ...o.says.map(tidy).map((s, i) => [rate(s, 14 + i * 3), s, -1] as const)].sort((a, b) => b[0] - a[0])[0];
+  const ranked = [...opening.map((s, i) => [rate(s, s.length > 45 ? place++ : place), s, i] as const), ...o.says.map(tidy).map((s, i) => [rate(s, offer ? 3 + i * 0.7 : 14 + i * 3), s, -1] as const)].sort((a, b) => b[0] - a[0])[0];
   if (!ranked || ranked[0] < 1.9) return null;
   const first = ranked[1], next = ranked[2] < 0 ? undefined : opening[ranked[2] + 1];
   return next && first.length < 200 && first.length + next.length < 380 && next.length > 40 && !uneven(next) && !LEGAL.test(next) && /[.]$/.test(next) && /^(?:We|Our|It|Its|The Company|These|Through|With|In addition|[A-Z][\w-]+ (?:is|provides|offers|operates|serves|sells))\b/.test(next) && /\b(?:provide|offer|operate|serve|include|product|service|sell|own|develop|customer|segment|brand|focus)/i.test(next) ? `${first} ${next}` : first;
@@ -199,11 +210,11 @@ async function fetchOpenings() {
   let done = 0, none = 0;
   const work = async () => {
     for (let c = queue.shift(); c; c = queue.shift()) {
-      const r = JSON.parse(gz(`${RAW}/submissions/${c.cik}.json.gz`)).filings.recent, i = r.form.findIndex((f: string) => /^(10-K|20-F)$/.test(f)), file = `${DIR}/${c.cik}.json.gz`;
+      const r = JSON.parse(gz(`${RAW}/submissions/${c.cik}.json.gz`)).filings.recent, yearly = r.form.findIndex((f: string) => /^(10-K|20-F)$/.test(f)), i = yearly < 0 ? r.form.findIndex((f: string) => /^(424B[14]|S-1|F-1|S-4|F-4)(\/A)?$/.test(f)) : yearly, file = `${DIR}/${c.cik}.json.gz`;
       if (i < 0 || (existsSync(file) && (JSON.parse(gz(file)) as Opening).accn === r.accessionNumber[i])) continue;
       try {
-        const html = await read(`https://www.sec.gov/Archives/edgar/data/${c.cik}/${r.accessionNumber[i].replaceAll("-", "")}/${r.primaryDocument[i]}`, r.form[i] === "20-F");
-        const kept = html ? openingOf(wordsOf(body(html)), companyName(c.symbol, c.name), c.symbol) : { text: "", people: [], says: [] };
+        const html = await read(`${folderOf(filerOf(r, i, c.cik), r.accessionNumber[i])}/${r.primaryDocument[i]}`, r.form[i] === "20-F");
+        const kept = html ? openingOf(wordsOf(body(html)), companyName(c.symbol, c.name), c.symbol, !/^(10-K|20-F)$/.test(r.form[i])) : { text: "", people: [], says: [] };
         if (!kept.text) none++;
         writeFileSync(`${file}.tmp`, gzipSync(JSON.stringify({ accn: r.accessionNumber[i], form: r.form[i], filed: r.filingDate[i], ...kept } satisfies Opening)));
         renameSync(`${file}.tmp`, file);

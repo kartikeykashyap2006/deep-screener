@@ -58,6 +58,9 @@ export function toChart(range: Range, r: any): Chart {
     const c = q.close?.[i];
     if (c != null && t > (points.at(-1)?.[0] ?? -Infinity)) points.push([t, Math.round(c * 1e4) / 1e4]);
   });
+  // The year is measured from the last close of the year before, as in the tables.
+  const begin = points[0] && Date.UTC(new Date(points[0][0] * 1000).getUTCFullYear(), 0, 1) / 1000;
+  if (range === "YTD" && begin && m.chartPreviousClose > 0 && points[0][0] - begin < 12 * 86400) points.unshift([begin - 12600, Math.round(m.chartPreviousClose * 1e4) / 1e4]);
   // The last bar of the day stops just short of the closing auction. End on the price shown at the top of the page.
   const last = points.at(-1);
   if (last && (range === "1D" || range === "5D") && m.regularMarketPrice && Math.abs((m.regularMarketTime ?? 0) - last[0]) < 1800) last[1] = m.regularMarketPrice;
@@ -120,28 +123,44 @@ export function toMini(s: any): MiniQuote | null {
   const date = (t: number) => Math.floor((t - 5 * 3600) / DAY), last = date(times.at(-1)!), start = times.findIndex((t) => date(t) === last), several = times.at(-1)! - times[0] > DAY;
   const before = several ? points[start - 1] : s.previousClose ?? s.chartPreviousClose;
   if (!before) return null;
-  return { price: s.fulldayPrice || points.at(-1)!, previousClose: round(before), time: times.at(-1)! * 1000, spark: several ? points.slice(start) : points };
+  return { price: points.at(-1)!, previousClose: round(before), time: times.at(-1)! * 1000, spark: several ? points.slice(start) : points };
 }
 const minis = new Map<string, { until: number; quote: MiniQuote }>();
-async function sparks(symbols: string[], span: string, found: Record<string, MiniQuote>) {
+/** Many small charts, by symbol. Ones Yahoo doesn't know are left out. */
+async function sparks(symbols: string[], span: string): Promise<Record<string, any>> {
   const groups: string[][] = [];
   for (let i = 0; i < symbols.length; i += 20) groups.push(symbols.slice(i, i + 20));
-  const answers = await Promise.allSettled(groups.map((g) => getJson(`https://query1.finance.yahoo.com/v8/finance/spark?symbols=${g.map(encodeURIComponent).join(",")}&${span}`)));
-  answers.forEach((a, i) => {
-    if (a.status === "fulfilled") for (const symbol of groups[i]) { const m = toMini(a.value?.[symbol]); if (m) { found[symbol] = m; minis.set(symbol, { until: Date.now() + 20_000, quote: m }); } }
-  });
-  const failed = answers.find((a) => a.status === "rejected");
-  if (failed && answers.every((a) => a.status === "rejected")) throw (failed as PromiseRejectedResult).reason;
+  const answers = await Promise.allSettled(groups.map((g) => getJson(`https://query1.finance.yahoo.com/v8/finance/spark?symbols=${g.map(encodeURIComponent).join(",")}&${span}`)
+    .catch((e) => { if ((e as Plain).status === 404) return {}; throw e; })));
+  if (answers.length && answers.every((a) => a.status === "rejected")) throw (answers[0] as PromiseRejectedResult).reason;
+  return Object.assign({}, ...answers.map((a) => (a.status === "fulfilled" ? a.value : {})));
+}
+/** The day's official close. The last five-minute price is a little off it, as the closing auction comes after. */
+export function closeOn(s: any, time: number): number | null {
+  const i = (s?.timestamp ?? []).findLastIndex((t: number | null, n: number) => t != null && s.close?.[n] != null), day = (t: number) => Math.floor((t - 5 * 3600) / DAY);
+  return i >= 0 && day(s.timestamp[i]) === day(time) ? round(s.close[i]) : null;
 }
 /** Prices for up to 50 symbols. Ones Yahoo doesn't know are left out. */
 export async function quotes(symbols: string[]): Promise<Record<string, MiniQuote>> {
   const found: Record<string, MiniQuote> = {}, ask: string[] = [];
   if (minis.size > 3000) minis.clear();
   for (const s of symbols) { const hit = minis.get(s); if (hit && hit.until > Date.now()) found[s] = hit.quote; else ask.push(s); }
-  if (ask.length) await sparks(ask, "range=1d&interval=5m", found);
+  if (!ask.length) return found;
+  const keep = (symbol: string, quote: MiniQuote, seconds: number) => { found[symbol] = quote; minis.set(symbol, { until: Date.now() + seconds * 1000, quote }); };
+  const today = await sparks(ask, "range=1d&interval=5m"), over: string[] = [];
+  for (const symbol of ask) {
+    const m = toMini(today[symbol]);
+    if (!m) continue;
+    keep(symbol, m, 20);
+    if (today[symbol].end && Date.now() / 1000 >= today[symbol].end) over.push(symbol);
+  }
+  if (over.length) {
+    const days = await sparks(over, "range=5d&interval=1d").catch(() => ({}) as Record<string, any>);
+    for (const symbol of over) { const price = closeOn(days[symbol], found[symbol].time / 1000); if (price) keep(symbol, { ...found[symbol], price }, 60); }
+  }
   // Futures and indexes have an empty day before they open, so take their last day instead.
   const quiet = ask.filter((s) => !found[s]);
-  if (quiet.length) await sparks(quiet, "range=5d&interval=15m", found).catch(() => {});
+  if (quiet.length) { const week = await sparks(quiet, "range=5d&interval=15m").catch(() => ({}) as Record<string, any>); for (const symbol of quiet) { const m = toMini(week[symbol]); if (m) keep(symbol, m, 20); } }
   return found;
 }
 

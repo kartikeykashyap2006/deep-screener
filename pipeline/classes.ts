@@ -1,5 +1,6 @@
 // Companies with several share classes give earnings per share and share counts per class, which the
 // SEC's combined file leaves out. These come from the yearly reports themselves.
+import { filerOf, folderOf } from "./listed.ts";
 import type { ClassFact, Report } from "./instance.ts";
 import type { Fact, Facts } from "./statements.ts";
 
@@ -23,7 +24,7 @@ export async function classReports(raw: string, cik: number, recent: any, get: G
     .filter((x: any, n: number) => n % (x.form === "40-F" ? 2 : 3) === 0).slice(0, 5) // each covers three years, a Canadian one two;
   const saved: Report[] = [];
   for (const { form, i } of filings) {
-    const accn = recent.accessionNumber[i], filed = recent.filingDate[i], folder = `https://www.sec.gov/Archives/edgar/data/${cik}/${accn.replaceAll("-", "")}`;
+    const accn = recent.accessionNumber[i], filed = recent.filingDate[i], folder = folderOf(filerOf(recent, i, cik), accn);
     if (filed < "2011-06") break;
     try {
       let doc = recent.primaryDocument[i].replace(/\.html?$/, "_htm.xml");

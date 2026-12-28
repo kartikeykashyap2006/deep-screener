@@ -71,8 +71,7 @@ async function loadForeign(): Promise<BuildForeign | null> {
 
 export async function buildCompany(c: Listed, market: Bar[] | null, today: string): Promise<Result> {
   const file = `${RAW}/facts/${c.cik}.json.gz`;
-  if (!existsSync(file)) throw new Skip("statements not downloaded");
-  const facts: Record<string, Facts> = readGz(file).facts ?? {};
+  const facts: Record<string, Facts> = existsSync(file) ? readGz(file).facts ?? {} : {};
   for (const old of PREDECESSORS[c.cik] ?? []) {
     const f = `${RAW}/facts/${old}.json.gz`;
     if (existsSync(f)) mergeFacts(facts, readGz(f).facts);
@@ -124,7 +123,11 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   if (form === "10-K") built = home();
   if (!built) built = (await (await loadForeign())?.({ facts, company: { cik: c.cik, symbol: c.symbol, name: c.name, form }, splits: prices.splits })) ?? null;
   if (!built && form !== "10-K") built = home();
-  if (!built || !built.annual.labels.length) throw new Skip(form === "10-K" ? "no usable statements" : `no usable statements (${form})`);
+  // No statements a computer can read: the page still has its price, owners, filings and news.
+  const bare = !built?.annual.labels.length;
+  if (bare && !prices.monthly?.length) throw new Skip("no price and no statements");
+  const empty = (): Table => ({ labels: [], ends: [], rows: { revenue: [] } });
+  if (!built || bare) built = { annual: empty(), quarterly: empty(), ttm: empty(), shares: null };
 
   const { annual, quarterly, ttm } = built;
   if (BY_EARNINGS.has(c.symbol)) built.shares = quarterly.rows.sharesBasic?.at(-1) ?? annual.rows.sharesBasic?.at(-1) ?? built.shares;
@@ -169,8 +172,10 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
     symbol: c.symbol, name, exchange: c.exchange, industry, cik: c.cik, aliases: c.aliases, shares: built.shares, annual, quarterly, ttm,
     sector, country: countryOf(submission, form), form,
     ...(abroad && { currency: built.currency, ...(built.usdRate ? { usdRate: built.usdRate } : {}) }), ...(built.adrRatio !== undefined && { adrRatio: built.adrRatio }),
-    ...(built.notes?.length && { notes: built.notes }),
+    ...(built.notes?.length && { notes: built.notes }), ...(bare && { bare }),
   };
+  // Until its first yearly report, a new company has only its quarters.
+  if (!bare && annual.ends.length === 1 && ["revenue", "netIncome", "operatingCashFlow"].every((k) => (annual.rows[k]?.[0] ?? null) === null) && quarterly.ends.length) company.young = true;
   const out = computeMetrics({ annual, quarterly, ttm, shares: built.shares, sector, isBank: bank, usdRate: abroad ? built.usdRate : 1, adrRatio: built.adrRatio, rebased: built.rebased, grew: built.grew, ...prices, market, today });
   // Many ordinary companies file interest earned less interest paid under the name a bank uses for its main income.
   if (sector !== "Financials" && sector !== "Real Estate") for (const t of [annual, quarterly, ttm]) { delete t.rows.netInterestIncome; delete t.rows.nonInterestIncome; }
@@ -180,7 +185,9 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   Object.assign(out.values, partShares(company.parts));
   company.about = aboutOf(c.cik, c.name, c.symbol, out.values.revenue ?? null);
   company.shorts = shortsOf([c.symbol, ...c.aliases], prices.splits);
-  company.owners = ownersFor(c.cik);
+  // Holdings reported before a share was first traded are the few who were promised some.
+  const owners = ownersFor(c.cik), firstDay = (prices.daily?.length ?? 0) < 240 ? prices.daily?.[0]?.date : undefined;
+  if (owners && !(firstDay && firstDay > (owners.ends.at(-1) ?? ""))) company.owners = owners;
   if (submission?.filings?.recent) company.results = nextResults(submission.filings.recent, today);
   const deals = dealsOf(c.cik), inside = deals && insiderSummary(valued(deals, pricesThen(prices.monthly, prices.splits), built.adrRatio ?? 1), today);
   if (inside) { Object.assign(out.values, inside.values); company.insiderYears = inside.years; }

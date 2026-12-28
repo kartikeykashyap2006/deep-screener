@@ -11,7 +11,7 @@ import { useScreener } from "../screenerData.ts";
 import { addRecent } from "../store.ts";
 import { Change, downloadCsv, Empty, Failed, Loading, Star, Term } from "../ui.tsx";
 import { ABOUT } from "./filter.ts";
-import { lookThrough, overlap, stocksOf } from "./look.ts";
+import { lookThrough, mainly, overlap, stocksOf } from "./look.ts";
 import { ReturnsOf } from "../stock/Returns.tsx";
 import "./etf.css";
 
@@ -22,6 +22,7 @@ const WHY: Record<NonNullable<EtfFile["why"]>, string> = {
   unknown: "We couldn't match this fund to its SEC reports with certainty, so we'd rather not show holdings. This is common for new funds.",
   pending: "We haven't collected this fund's holdings yet. They'll appear after the next update.",
 };
+const KIND = { shares: "shares in companies", bonds: "bonds", cash: "cash and short-term bills" };
 const Name = memo(function Name({ symbol, name, known, funds }: { symbol?: string; name: string; known: Map<string, string>; funds: Set<string> }) {
   const to = !symbol ? null : funds.has(symbol) ? `/etf/${symbol}` : known.has(symbol) ? `/stock/${known.get(symbol)}` : null;
   const text = <>{symbol && <b>{symbol}</b>}<span>{name}</span></>;
@@ -45,6 +46,7 @@ function Overlap({ fund, funds, catalog, name }: { fund: EtfFile; funds: Set<str
   const { data, error, retry } = useJson<EtfFile>(other ? `/data/etfs/${other}.json` : null, 3600_000), b = data?.symbol === other ? data : undefined;
   const both = useMemo(() => (b ? overlap(fund, b) : null), [fund, b]), choose = (s?: string) => replace(s ? `${path}?with=${s}` : path);
   const quick = ["VOO", "QQQ", "VTI", "SCHD", "VXUS"].filter((s) => s !== fund.symbol && s !== other && funds.has(s)).slice(0, 4);
+  const kinds = b && [mainly(fund), mainly(b)], apart = kinds && kinds[0] && kinds[1] && kinds[0] !== kinds[1] && !both?.shared.length;
   return (
     <section className="etf-section">
       <h2>How much it shares with another fund</h2>
@@ -54,7 +56,8 @@ function Overlap({ fund, funds, catalog, name }: { fund: EtfFile; funds: Set<str
         {quick.map((s) => <button key={s} type="button" onClick={() => choose(s)}>{s}</button>)}
       </div>
       {error ? <Failed error={error} retry={retry} /> : other && !b ? <Loading what={`Loading ${other}…`} /> : b && both && (
-        !b.top.length ? <p className="etf-note">There are no public holdings for {b.symbol}, so there is nothing to compare.</p> : both.seen < 0.7 && both.total < 0.05 ? <p className="etf-note">We can't tell how much {fund.symbol} and {b.symbol} share. At least one of them holds far more than the largest 100 holdings we keep, and those make up only {percent(both.seen, 0)} of it.</p> : <>
+        !b.top.length ? <p className="etf-note">There are no public holdings for {b.symbol}, so there is nothing to compare.</p> : apart ? <p className="etf-note">{fund.symbol} holds {KIND[kinds[0]!]} and {b.symbol} holds {KIND[kinds[1]!]}, so they have next to nothing in common.</p>
+          : both.seen >= 0.7 && !both.shared.length ? <p className="etf-note">Nothing we can see is in both {fund.symbol} and {b.symbol}.</p> : both.seen < 0.7 && both.total < 0.05 ? <p className="etf-note">We can't tell how much {fund.symbol} and {b.symbol} share. At least one of them holds far more than the largest 100 holdings we keep, and those make up only {percent(both.seen, 0)} of it.</p> : <>
           <p className="etf-big"><b>{both.seen < 0.7 && "At least "}{percent(both.total, 0)}</b> <span>overlap between {fund.symbol} and <Link to={`/etf/${b.symbol}`}>{b.symbol}</Link>, from {both.shared.length.toLocaleString("en-US")} shared {both.shared.length === 1 ? "holding" : "holdings"}</span></p>
           <p className="dim small"><Term help="For each thing both funds hold, take the smaller of the two weights, then add them up. 100% would mean two identical funds.">How this is worked out</Term>. {fund.reported === b.reported ? `Both reports are for ${date(b.reported!)}.` : `Based on reports for ${date(fund.reported!)} and ${date(b.reported!)}.`} It counts each fund's 100 largest holdings and every company listed in the US.</p>
           {both.shared.length > 0 && <table className="etf-table etf-shared">
@@ -96,6 +99,8 @@ export default function EtfPage({ symbol }: { symbol: string }) {
   const { data: companies } = useJson<IndexEntry[]>("/data/index.json"), { data: screener } = useScreener(), { quote, error: quoteError } = useQuote(symbol);
   const isStock = companies?.some((c) => c.kind !== "etf" && (c.symbol === symbol || c.aliases.includes(symbol)));
   useEffect(() => { if (fund) { addRecent(symbol); document.title = `${symbol} · ${fund.name}`; } }, [symbol, fund]);
+
+  useEffect(() => { if (error && isStock) replace(`/stock/${symbol}`); }, [error, isStock, symbol]);
 
   const funds = useMemo(() => new Set((list ?? []).map((e) => e.symbol)), [list]);
   const catalog = useMemo(() => (list ?? []).map((e): IndexEntry => ({ symbol: e.symbol, name: e.name, aliases: [], industry: "", years: 0, kind: "etf" })), [list]);

@@ -1,6 +1,6 @@
 import { lazy, memo, useEffect, useRef } from "react";
 import type { Company, IndexEntry } from "../../shared/types.ts";
-import { Link } from "./nav.tsx";
+import { Link, replace } from "./nav.tsx";
 import { useJson, useQuote } from "./data.ts";
 import { Financials } from "./Financials.tsx";
 import { fixed, percent } from "./format.ts";
@@ -20,8 +20,10 @@ const EXTRA: Record<string, React.ComponentType<{ company: Company; price?: numb
   health: tab(() => import("./stock/Health.tsx")), insiders: tab(() => import("./stock/Insiders.tsx")), filings: tab(() => import("./stock/Filings.tsx")), news: tab(() => import("./stock/StockNews.tsx")),
 };
 const Front = memo(Overview);
+/** Pages that show nothing without financial statements. */
+const STATEMENTS = new Set(["income", "balance", "cash", "ratios", "valuation", "earnings", "health"]);
 
-function Tabs({ symbol, current }: { symbol: string; current: string }) {
+function Tabs({ symbol, current, bare }: { symbol: string; current: string; bare?: boolean }) {
   const nav = useRef<HTMLElement>(null);
   // Thirteen tabs don't fit on a phone, so bring the open one into view without moving the page.
   useEffect(() => {
@@ -30,7 +32,7 @@ function Tabs({ symbol, current }: { symbol: string; current: string }) {
   }, [current]);
   return (
     <nav ref={nav} className="tabs stk-tabs" aria-label="Company pages">
-      {TABS.map(([key, name]) => <Link key={key} to={`/stock/${symbol}${key && `/${key}`}`} aria-current={key === current ? "page" : undefined}>{name}</Link>)}
+      {TABS.filter(([key]) => !bare || !STATEMENTS.has(key)).map(([key, name]) => <Link key={key} to={`/stock/${symbol}${key && `/${key}`}`} aria-current={key === current ? "page" : undefined}>{name}</Link>)}
     </nav>
   );
 }
@@ -39,6 +41,14 @@ function Place({ company: c }: { company: Company }) {
   const to = (id: "sector" | "industry", value: string) => screenUrl({ filters: [{ type: "text", id, any: [value] }] });
   const parts = [c.exchange, c.sector && <Link to={to("sector", c.sector)}>{c.sector}</Link>, c.industry && (c.sector ? <Link to={to("industry", c.industry)}>{c.industry}</Link> : c.industry), c.country].filter(Boolean);
   return <p className="dim">{parts.map((p, i) => <span key={i}>{i > 0 && " · "}{p}</span>)}</p>;
+}
+
+/** A fund's ticker goes on to the fund's page. */
+function Unknown({ symbol, count }: { symbol: string; count: number }) {
+  const { data: funds, error } = useJson<[string, string][]>("/data/etfs-index.json"), fund = funds?.some(([s]) => s === symbol);
+  useEffect(() => { if (fund) replace(`/etf/${symbol}`); }, [fund, symbol]);
+  if (fund || (!funds && !error)) return <p className="notice">Loading {symbol}…</p>;
+  return <p className="notice">{symbol} isn't covered yet. Deep Screener has {count.toLocaleString("en-US")} companies so far. <Link to="/screener">See them all</Link></p>;
 }
 
 export function Stock({ symbol: asked, tab = "", companies }: { symbol: string; tab?: string; companies?: IndexEntry[] }) {
@@ -51,7 +61,7 @@ export function Stock({ symbol: asked, tab = "", companies }: { symbol: string; 
 
   useEffect(() => { if (symbol) addRecent(symbol); }, [symbol]);
   document.title = entry ? `${entry.symbol} · ${entry.name}` : "Deep Screener";
-  if (companies && !entry) return <p className="notice">{upper} isn't covered yet. Deep Screener has {companies.length.toLocaleString("en-US")} companies so far. <Link to="/screener">See them all</Link></p>;
+  if (companies && !entry) return <Unknown symbol={upper} count={companies.length} />;
   if (error) return <p className="notice" role="alert">{error} <button onClick={retry}>Try again</button></p>;
   if (!entry || !company) return <p className="notice">Loading {upper}…</p>;
 
@@ -74,8 +84,10 @@ export function Stock({ symbol: asked, tab = "", companies }: { symbol: string; 
           {quote ? `${stale ? "At last close" : "Live"} · ${new Date(quote.time).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · ${quote.source}` : quoteError}
         </span>
       </div>
-      <Tabs symbol={company.symbol} current={tab} />
-      {Extra ? <Extra company={company} price={quote?.price} /> : tab === "" ? <Front company={company} price={quote?.price} />
+      <Tabs symbol={company.symbol} current={tab} bare={company.bare} />
+      {company.young && (tab === "" || STATEMENTS.has(tab)) && <p className="stk-note">New on the stock market. {company.name} hasn't filed a yearly report yet, so there are only its latest quarters. Yearly and 12-month figures, and the ratios built on them, start with that report.</p>}
+      {company.bare && (tab === "" || STATEMENTS.has(tab)) && <p className="stk-note">No financial figures yet. {company.name} has filed no report with figures a computer can read, so this page has its price{company.owners ? ", owners" : ""}, filings and news. The <Link to={`/stock/${company.symbol}/filings`}>Filings tab</Link> links to the reports themselves.</p>}
+      {company.bare && STATEMENTS.has(tab) ? null : Extra ? <Extra company={company} price={quote?.price} /> : tab === "" ? <Front company={company} price={quote?.price} />
         : TABS.some(([k]) => k === tab) ? <Financials key={tab} company={company} statement={tab as Statement} price={quote?.price} />
         : <p className="notice">That page doesn't exist.</p>}
     </>

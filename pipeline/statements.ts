@@ -146,17 +146,36 @@ export function findYears(facts: Facts): Year[] {
   });
 }
 
-// Newly listed, with quarterly reports only: the year before them holds just its closing balances.
+// Newly listed, with quarterly reports only. They hold the quarters so far, the same quarters a year earlier,
+// and the closing balances of the year before.
 function firstYear(interim: Fact[]): Year[] {
-  const longest = [...interim].sort((a, b) => b.end.localeCompare(a.end) || a.start!.localeCompare(b.start!))[0];
-  if (!longest) return [];
-  const start = day(longest.start!), quarters: (number | null)[] = [null, null, null];
-  for (const f of interim) {
-    const q = Math.round((day(f.end) - start) / 91.25);
-    if (q >= 1 && q <= 3 && near(day(f.start!), start, 5)) quarters[q - 1] = day(f.end);
+  const newest = new Map<string, number>();
+  for (const f of interim) newest.set(f.accn, Math.max(newest.get(f.accn) ?? 0, day(f.end)));
+  // A report's last day is the one most of its amounts end on, not a later day it mentions in passing.
+  for (const accn of newest.keys()) {
+    const count = new Map<number, number>();
+    for (const f of interim) if (f.accn === accn) count.set(day(f.end), (count.get(day(f.end)) ?? 0) + 1);
+    const most = Math.max(...count.values());
+    newest.set(accn, Math.max(...[...count].filter(([, n]) => n >= most / 3).map(([e]) => e)));
   }
-  const label = new Date((start - 10) * DAY).getUTCFullYear();
-  return [{ start: start - 365, end: start - 1, open: false, label, quarters: [null, null, null] }, { start, end: start + 364, open: true, label: label + 1, quarters }];
+  const latest = Math.max(0, ...newest.values()), longest = interim.filter((f) => day(f.end) === latest).sort((a, b) => a.start!.localeCompare(b.start!))[0];
+  if (!longest) return [];
+  const start = day(longest.start!), ends = new Set(newest.values());
+  // The year before began on the day last year's figures up to the same quarter begin.
+  const then = interim.filter((f) => near(day(f.end), latest - 364, 8) && near(day(f.start!), start - 364, 8)).map((f) => day(f.start!)), before = then.length ? Math.min(...then) : start - 365;
+  const quarters = (from: number, isEnd: (d: number) => boolean) => {
+    const out: (number | null)[] = [null, null, null];
+    const add = (end: number) => { const q = Math.round((end - from) / 91.25); if (q >= 1 && q <= 3 && near(end - from, q * 91.25, 14) && isEnd(end)) out[q - 1] ??= end; };
+    // Amounts since the year began, and amounts for three months: those also tell where the quarter before ended.
+    for (const f of interim) if (near(day(f.start!), from, 5)) add(day(f.end));
+    for (const f of interim) if (near(day(f.end) - day(f.start!), 91, 8)) { add(day(f.end)); add(day(f.start!) - 1); }
+    return out;
+  };
+  const label = new Date((start - 10) * DAY).getUTCFullYear(), now = quarters(start, (d) => ends.has(d) || d < latest - 60);
+  return [
+    { start: before, end: start - 1, open: false, label, quarters: quarters(before, () => true) },
+    { start, end: start + 364, open: true, label: label + 1, quarters: now },
+  ];
 }
 
 /** `known`: the year-to-date figure as it stood when the full year was filed, before any later restatement. */
@@ -493,8 +512,15 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
   all.revenue = balancedSales(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   all.revenue = withoutExcise(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   for (const [shares, eps] of [["sharesBasic", "epsBasic"], ["sharesDiluted", "epsDiluted"]]) fixUnits(all[shares], all[eps], all.netIncome);
+  // Quarters no report ever covered alone, not even their profit.
+  const unseen = all.netIncome.quarter.map((q, i) => q[0] === null && all.netIncome.year[i] === null && years[i].quarters[0] !== null);
   for (const [name, item] of Object.entries(FLOWS)) {
     const s = all[name];
+    // What the half year leaves over.
+    if (!item.average && item.unit !== "perShare" && item.unit !== "shares") s.quarter.forEach((q, i) => {
+      const half = s.toDate[i][1];
+      if (unseen[i] && q[0] === null && half !== null && q[1] !== null && !(NEVER_NEGATIVE.has(name) && half < q[1])) q[0] = half - q[1];
+    });
     // Fourth quarters are never reported alone: take them from the full year.
     s.quarter.forEach((q, i) => {
       const [a, b, c, d] = q, full = s.year[i];

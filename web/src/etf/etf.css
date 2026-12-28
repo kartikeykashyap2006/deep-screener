@@ -36,6 +36,7 @@
 @media (max-width: 640px) {
   .etf-filters { display: grid; grid-template-columns: 1fr 1fr; } .etf-find { grid-column: 1 / -1; } .etf-choice select { max-width: none; } .etf-sort { display: block; }
   .etf-count button { min-height: 44px; }
+  .etf-title .star { margin-block: -10px; }
   .etf-page .star, .etf-who .star { min-width: 44px; min-height: 44px; } .etf-button { min-height: 44px; }
   .etf-parts > button { min-height: 44px; } .etf-name { min-height: 34px; align-items: center; } .etf-ten .etf-name span, .etf-held .etf-name span { white-space: normal; }
   .etf-kind { display: none; }

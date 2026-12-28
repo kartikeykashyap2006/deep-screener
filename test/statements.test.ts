@@ -202,3 +202,16 @@ test("a loss filed without its minus sign, and an interest bill filed with one",
   assert.deepEqual(quarterly.rows.netIncome.slice(0, 4), [20, 30, -10, 20]);
   assert.equal(annual.rows.interestExpense[1], 140);
 });
+
+test("a newly listed company shows its quarters, last year's too, before any yearly report", () => {
+  // Honeywell Aerospace's shape: the first report covers the half year, so the first quarter is what it leaves over.
+  const f = (start: string, end: string, val: number, accn: string) => ({ start, end, val, accn, fy: 2026, fp: "Q2", form: "10-Q", filed: accn === "a" ? "2026-08-01" : "2026-11-01" });
+  const facts = { NetIncomeLoss: { units: { USD: [
+    f("2025-01-01", "2025-06-28", 1621, "a"), f("2025-03-30", "2025-06-28", 844, "a"), f("2026-01-01", "2026-06-27", 880, "a"), f("2026-03-29", "2026-06-27", 246, "a"),
+    f("2025-01-01", "2025-09-27", 2265, "b"), f("2025-06-29", "2025-09-27", 644, "b"), f("2026-01-01", "2026-09-26", 1606, "b"), f("2026-06-28", "2026-09-26", 726, "b"), f("2026-01-01", "2026-07-31", 1000, "b"),
+  ] } } };
+  const s = buildStatements(facts, [], false)!;
+  assert.deepEqual(s.quarterly.ends, ["2025-03-29", "2025-06-28", "2025-09-27", "2025-12-31", "2026-03-28", "2026-06-27", "2026-09-26"]);
+  assert.deepEqual(s.quarterly.rows.netIncome, [777, 844, 644, null, 634, 246, 726]);
+  assert.equal(s.annual.rows.netIncome.at(-1), null);
+});

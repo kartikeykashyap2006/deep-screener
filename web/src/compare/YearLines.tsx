@@ -6,14 +6,14 @@ import { useCharts } from "../chart/useCharts.ts";
 import { getJson } from "../data.ts";
 import { percent, short } from "../format.ts";
 import { Link } from "../nav.tsx";
-import { Segments, show } from "../ui.tsx";
+import { Failed, Segments, show } from "../ui.tsx";
 import { yearly } from "./yearly.ts";
 
 const NEVER: string[] = [];
 type Span = "10" | "15" | "20" | "all";
 
 function useCompanies(symbols: string[]) {
-  const [state, set] = useState<{ found: Record<string, Company>; failed: string[] }>({ found: {}, failed: [] });
+  const [state, set] = useState<{ found: Record<string, Company>; failed: string[] }>({ found: {}, failed: [] }), [tries, setTries] = useState(0);
   const key = symbols.join();
   useEffect(() => {
     let live = true;
@@ -22,14 +22,14 @@ function useCompanies(symbols: string[]) {
       (c) => { if (live) set((s) => ({ ...s, found: { ...s.found, [symbol]: c } })); },
       () => { if (live) set((s) => ({ ...s, failed: [...s.failed, symbol] })); });
     return () => { live = false; };
-  }, [key]);
-  return state;
+  }, [key, tries]);
+  return { ...state, retry: () => setTries((n) => n + 1) };
 }
 
 /** Any yearly figure for every company as lines, with the same numbers in a table. */
 export function YearLines({ symbols, slots, metric, onMetric }: { symbols: string[]; slots: Record<string, number>; metric: string; onMetric: (id: string) => void }) {
   const series = SERIES.find((s) => s.id === metric) ?? SERIES[0], [span, setSpan] = useState<Span>("15"), [together, setTogether] = useState(false);
-  const { found, failed } = useCompanies(symbols), prices = useCharts(series.id === "pe" ? symbols : NEVER, "MAX").charts;
+  const { found, failed, retry } = useCompanies(symbols), prices = useCharts(series.id === "pe" ? symbols : NEVER, "MAX").charts;
   const grows = series.kind === "money" || series.kind === "price" || series.kind === "volume";
   const view = useMemo(() => {
     const ready = symbols.filter((s) => found[s]);
@@ -41,10 +41,12 @@ export function YearLines({ symbols, slots, metric, onMetric }: { symbols: strin
     if (!known.length) return null;
     const last = Math.max(...known), first = Math.max(Math.min(...known), span === "all" ? 0 : last - Number(span) + 1);
     const years = Array.from({ length: last - first + 1 }, (_, i) => first + i), raw = maps.map((m) => years.map((y): Value => m.get(y) ?? null));
-    // Growing from one start only makes sense when every company was above zero that year.
-    const start = years.findIndex((_, i) => raw.every((r) => (r[i] ?? 0) > 0)), indexed = grows && together && start >= 0;
+    // Growing from one start only makes sense when every company was above zero that year. One with no figures at all has no say.
+    const start = years.findIndex((_, i) => raw.every((r) => (r[i] ?? 0) > 0 || r.every((v) => v === null))), indexed = grows && together && start >= 0;
     const rows = indexed ? raw.map((r) => r.map((v, i) => (i < start || v === null ? null : v / r[start]! - 1))) : raw;
-    return { ready, years, raw, rows, start, indexed };
+    // Year ends differ, so the newest year may have only one company in it yet. Start on the last year that more than half of them have.
+    const count = years.map((_, i) => raw.filter((r) => r[i] !== null).length), full = count.findLastIndex((n) => n > Math.max(...count) / 2);
+    return { ready, years, raw, rows, start, indexed, full };
   }, [symbols, found, prices, series.id, span, together, grows]);
   const lines = useMemo((): Line[] => (view ? view.ready.map((s, i) => ({ id: s, name: s, values: view.rows[i], color: `ch-${slots[s]}` })).filter((l) => l.values.some((v) => v !== null)) : []), [view, slots]);
   const format = useMemo(() => (view?.indexed ? (v: number) => percent(v, 0, true) : series.kind === "percent" ? (v: number) => percent(v, 0) : series.kind === "money" ? (v: number) => short(v, "$", 0) : series.kind === "volume" ? (v: number) => short(v, "", 1) : (v: number) => String(Number(v.toFixed(2)))), [view?.indexed, series.kind]);
@@ -59,10 +61,10 @@ export function YearLines({ symbols, slots, metric, onMetric }: { symbols: strin
         <Segments<Span> label="Years" value={span} onChange={setSpan} options={[["10", "10 years"], ["15", "15"], ["20", "20"], ["all", "All"]]} />
         {grows && <label className="check"><input type="checkbox" checked={together} onChange={(e) => setTogether(e.target.checked)} /> Show growth from the same start</label>}
       </div>
-      {!view || !lines.length ? <p className="notice" role="status">{symbols.some((s) => !found[s] && !failed.includes(s)) ? "Loading yearly figures…" : `No yearly figures for ${series.name.toLowerCase()}.`}</p> : <>
+      {gone.length === symbols.length ? <Failed error="The yearly figures aren't available right now." retry={retry} /> : !view || !lines.length ? <p className="notice" role="status">{symbols.some((s) => !found[s] && !failed.includes(s)) ? "Loading yearly figures…" : `No yearly figures for ${series.name.toLowerCase()}.`}</p> : <>
         <Plot count={view.years.length} lines={lines} named dots axis={axis} format={format} height={300} label={`${series.name} by year for ${lines.map((l) => l.name).join(", ")}.`}
           readout={(at, gap) => {
-            const i = at ?? view.years.length - 1;
+            const i = at ?? view.full;
             return <>
               <p className="dim">{series.name}, {gap ? `${view.years[gap.from]} to ${view.years[gap.to]}` : view.years[i]}{view.indexed && ` (change since ${view.years[view.start]})`}</p>
               <p className="ch-more">{lines.map((l) => {

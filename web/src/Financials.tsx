@@ -65,7 +65,7 @@ function Ratios({ company, price }: { company: Company; price?: number }) {
 
 function Statements({ company, statement, price, priceAt, estimated }: { company: Company; statement: Statement; price?: number; priceAt: PriceAt; estimated?: boolean }) {
   const hasQuarters = company.quarterly.labels.length > 0, ratios = statement === "ratios", whole = statement === "balance" ? "assets" : "revenue";
-  const [period, setPeriod] = useParam("period", ["annual", "quarterly"], "annual"), quarterly = hasQuarters && period === "quarterly";
+  const [period, setPeriod] = useParam("period", ["annual", "quarterly"], company.young && !ratios ? "quarterly" : "annual"), quarterly = hasQuarters && period === "quarterly";
   const [asked, setMode] = useParam<Mode>("show", ["values", "growth", "share"], "values"), mode = ratios ? "values" : asked;
   const [years, setYears] = useParam("years", ["5", "10", "all"], "all");
   const [picked, setPicked] = useState<string | null>(null);

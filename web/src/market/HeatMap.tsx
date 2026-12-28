@@ -145,7 +145,7 @@ function Card({ data, i, leaf, width, height, by, touch, close }: { data: Screen
     <div className={`hm-card ${touch ? "" : "passive"}`} style={{ left, top }}>
       <b>{symbol}</b> <span className="dim">{data.name[i]}</span>
       <p className="dim">{data.industry[i] || data.sector[i]}</p>
-      {spark && <Sparkline points={spark} width={w - 30} height={34} />}
+      {spark && <Sparkline points={spark} width={w - 30} height={34} up={(v("change1D") ?? 0) >= 0} />}
       <dl>
         <div><dt>Price</dt><dd>{v("price") == null ? NONE : `$${fixed(v("price"))}`} <Change value={v("change1D")} /></dd></div>
         <div><dt>Market cap</dt><dd>{short(v("marketCap"), "$")}</dd></div>
@@ -173,7 +173,7 @@ function useDayLine(symbol: string) {
 /** A name is only drawn when its longest word fits. Small tiles still have it for hover and screen readers. */
 let pen: CanvasRenderingContext2D | null | undefined;
 const wide = (word: string) => { pen ??= document.createElement("canvas").getContext("2d"); if (!pen) return word.length * 8; pen.font = "12px system-ui, sans-serif"; return pen.measureText(word).width; };
-const named = (t: { name: string; w: number; h: number }) => Math.max(...t.name.split(" ").map(wide)) + 11 <= t.w && t.h > (wide(t.name) + 11 > t.w ? 58 : 42);
+const named = (t: { name: string; w: number; h: number }) => Math.max(...t.name.split(" ").map(wide)) + 7 <= t.w && t.h > (wide(t.name) + 7 > t.w ? 58 : 42);
 /** Sectors as big tiles: the phone's first step into the map, and the small map on the home page. */
 export function SectorTiles({ all, values, by, width, equal = false, height = Math.round(width * 1.05) }: { all: Row[]; values: Value[] | undefined; by: Shade; width: number; equal?: boolean; height?: number }) {
   const { path, query } = useUrl();
@@ -182,15 +182,17 @@ export function SectorTiles({ all, values, by, width, equal = false, height = Ma
     return branches.map((b) => ({ ...b, change: together(b.leaves.map((l) => l.item), values, by.price), count: b.leaves.length })).sort((a, b) => b.value - a.value);
   }, [all, values, by, width, height, equal]);
   const to = (sector: string) => { const q = new URLSearchParams(path === "/heatmap" ? query : undefined); q.set("sector", sector); return `/heatmap?${q}`; };
-  return (
+  const counted = (t: { w: number; h: number }) => t.w > 50 && t.h > 24, small = tiles.filter((t) => !named(t) || !counted(t));
+  return <>
     <div className="hm-tiles" style={{ height }}>
       {tiles.map((t) => (
         <Link key={t.name} to={to(t.name)} className={`hm-tile ${shade(t.change, by.steps)}`} style={{ left: t.x, top: t.y, width: t.w, height: t.h }} aria-label={`${t.name}, ${signed(t.change)}, ${t.count} companies`} title={`${t.name} ${signed(t.change)}`}>
-          {named(t) && <span>{t.name}</span>}{t.w > 58 && t.h > 24 && <b>{signed(t.change)}</b>}
+          {named(t) && <span>{t.name}</span>}{counted(t) && <b>{signed(t.change)}</b>}
         </Link>
       ))}
     </div>
-  );
+    {small.length > 0 && <p className="hm-small small"><span className="dim">Smallest boxes:</span>{small.map((t) => <Link key={t.name} to={to(t.name)}>{t.name} <b>{signed(t.change)}</b></Link>)}</p>}
+  </>;
 }
 
 function SortedList({ shown, values, by }: { shown: Row[]; values: Value[] | undefined; by: Shade }) {

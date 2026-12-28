@@ -13,13 +13,14 @@
 .cmp-table thead th { background: var(--raised); font-weight: 600; }
 .cmp-table tr > th:first-child { position: sticky; left: 0; z-index: 1; min-width: 190px; text-align: left; font-weight: 400; background: var(--bg); border-right: 1px solid var(--line); }
 .cmp-table thead tr > th:first-child, .cmp-group > * { background: var(--raised); } .cmp-table tr > th:first-child:is(:hover, :focus-within) { z-index: 3; }
-.cmp-metrics td { min-width: 118px; } .cmp-metrics tr > th:first-child { width: 26%; } .cmp-text { max-width: 190px; white-space: normal !important; font-size: 0.875rem; vertical-align: top; }
+.cmp-metrics td { min-width: 118px; } .cmp-metrics tr > th:first-child { width: 26%; } .cmp-text { max-width: 190px; white-space: normal !important; font-size: 0.875rem; vertical-align: top; } .cmp-text span { display: inline-block; max-width: 160px; }
 .cmp-group > td { color: var(--dim); font-size: 0.8125rem; } .cmp-table .cmp-group > th:first-child { font-weight: 650; background: var(--raised); }
 .cmp-best { font-weight: 700; } .cmp-best::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: var(--brand); vertical-align: 2px; }
 .cmp-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.cmp-table .tip { white-space: normal; }
+.cmp-table .tip { white-space: normal; } .cmp-swipe { display: none; }
 @media (max-width: 640px) {
   .cmp-cards { grid-template-columns: 1fr 1fr; } .cmp-head .segments { flex: 1 0 100%; } .cmp-head .segments button { flex: 1; min-height: 40px; padding-inline: 4px; } .cmp-head .check { min-height: 44px; }
-  .cmp-add .picker { flex-basis: 100%; max-width: none; } .cmp-table tr > th:first-child { min-width: 132px; max-width: 150px; padding-inline: 10px; white-space: normal; line-height: 1.3; } .cmp-metrics tr > th:first-child { width: 140px; } .cmp-metrics td { min-width: 104px; } .cmp-table th, .cmp-table td { padding-inline: 10px; }
+  .cmp-add .picker { flex-basis: 100%; max-width: none; } .cmp-table tr > th:first-child { min-width: 132px; max-width: 150px; padding-inline: 10px; white-space: normal; line-height: 1.3; } .cmp-metrics tr > th:first-child { width: 140px; } .cmp-metrics td { min-width: 92px; } .cmp-table th, .cmp-table td { padding-inline: 10px; }
+  .cmp-swipe { display: block; margin-top: 4px; } .cmp-text { font-size: 0.8125rem; } .cmp-text span { max-width: 96px; overflow-wrap: break-word; }
   .cmp-peers { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; } .cmp-peers > * { flex: none; }
 }

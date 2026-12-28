@@ -20,3 +20,6 @@ test("moves on once the results are out, even before the full report", () => {
 test("says nothing about a company that stopped reporting", () => {
   assert.deepEqual(nextResults(filings(year), "2027-08-01"), []);
 });
+test("a new company's next quarter has no day to go by yet", () => {
+  assert.deepEqual(nextResults(filings(year.slice(0, 4)), "2026-12-24"), []);
+});

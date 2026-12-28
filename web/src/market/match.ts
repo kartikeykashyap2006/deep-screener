@@ -1,8 +1,7 @@
 // Finding companies and funds by name or ticker, forgiving small typos.
 import type { IndexEntry } from "../../../shared/types.ts";
+import { isKnownAs, knownAs } from "./knownAs.ts";
 
-/** Names people use that aren't the name on the SEC filing. */
-const KNOWN_AS: Record<string, string> = { google: "GOOGL", youtube: "GOOGL", facebook: "META", instagram: "META", whatsapp: "META" };
 export const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f'’.]/g, "").replace(/[^a-z0-9&]+/g, " ").trim();
 const ticker = (s: string) => s.toLowerCase().replace(/[./\s]/g, "-");
 
@@ -38,11 +37,13 @@ export function typos(a: string, b: string, limit: number): number {
 export function match(companies: IndexEntry[], text: string, fuzzy = true): IndexEntry[] {
   const q = plain(text), t = ticker(text.trim());
   if (!q) return [];
-  const ready = prepare(companies), parts = q.split(" "), known = KNOWN_AS[q]?.toLowerCase();
+  const ready = prepare(companies), parts = q.split(" "), known = knownAs(q);
   const score = ({ symbols, name, words }: Ready) => {
-    if (symbols.includes(t) || symbols[0] === known) return 0;
+    // "hp" is a ticker of one company and the name everyone uses for another: both come first.
+    if (symbols.includes(t) || isKnownAs(q, symbols[0].toUpperCase())) return 0;
     if (symbols[0].startsWith(t)) return 1;
     if (name.startsWith(q)) return 2;
+    if (known.has(symbols[0].toUpperCase())) return 2.5;
     if (parts.every((p) => words.some((w) => w.startsWith(p)))) return 3;
     if (symbols.some((s) => s.startsWith(t))) return 4;
     // "jpmorgan" should find "JP Morgan" and the other way round.

@@ -2,4 +2,4 @@
 .news-list { list-style: none; margin: 4px 0 0; padding: 0; } .news-list li { padding: 12px 0; border-bottom: 1px solid var(--line); } .news-list li:last-child { border-bottom: 0; }
 .news-title { font-weight: 600; line-height: 1.4; } .news-title a { color: var(--ink); } .news-title a:visited { color: var(--dim); } .news-more { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 2px 0; font-size: 0.9375rem; }
 .news-tag { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 5px; background: var(--tint); font-weight: 600; }
-@media (max-width: 640px) { .news-title a { display: block; padding: 4px 0; } .news-tag { padding: 5px 10px; } }
+@media (max-width: 640px) { .news .segments button { min-height: 44px; } .news-title a { display: block; padding: 4px 0; } .news-tag { padding: 5px 10px; } }

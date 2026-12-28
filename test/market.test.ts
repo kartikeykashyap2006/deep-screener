@@ -87,3 +87,9 @@ test("every number in the screener has a formula and an example, and none are le
   assert.deepEqual(METRICS.map((m) => m.id).filter((id) => !FORMULAS[id]?.every(Boolean)), []);
   assert.deepEqual(Object.keys(FORMULAS).filter((id) => !METRIC[id]), []);
 });
+test("search knows companies by their brands, and a ticker still comes first", () => {
+  const list = [["AAPL", "Apple Inc."], ["YUM", "Yum Brands Inc"], ["DE", "Deere & Co"], ["HPQ", "HP Inc"], ["HP", "Helmerich & Payne Inc"], ["SHAK", "Shake Shack Inc"]].map(([symbol, name]) => ({ symbol, name, aliases: [], industry: "", years: 1 }));
+  const first = (q: string) => match(list, q)[0]?.symbol;
+  assert.equal(first("iphone"), "AAPL"); assert.equal(first("KFC"), "YUM"); assert.equal(first("john deere"), "DE"); assert.equal(first("pizza h"), "YUM"); assert.equal(first("shake"), "SHAK");
+  assert.deepEqual(match(list, "hp").map((c) => c.symbol), ["HPQ", "HP"]);
+});

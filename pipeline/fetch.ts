@@ -3,6 +3,7 @@
 import { olderWeeks } from "../shared/older.ts";
 import { existsSync, mkdirSync, statSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { formOf, joinFilings } from "./listed.ts";
 import { hasOwnLabels } from "./ownlabels.ts";
 import { PREDECESSORS } from "./predecessors.ts";
 import { saveReports } from "./reports.ts";
@@ -93,15 +94,23 @@ for (const [cik, row] of byCik) {
   else byCik.delete(cik);
 }
 
-// The SEC list runs roughly from largest to smallest company. Keep those that file
-// annual reports (10-K, or 20-F and 40-F for foreign companies) and skip commodity funds.
-const ranked = [...byCik.values()].slice(0, COUNT * 2);
 const id = (cik: number) => String(cik).padStart(10, "0");
+const getSubmissions = (cik: number) => getJson(`${RAW}/submissions/${cik}.json.gz`, `https://data.sec.gov/submissions/CIK${id(cik)}.json`, SEC, secTurn);
+/** A company that moved to a new legal entity carries on with the reports of the old one. */
+async function submissionsOf(cik: number) {
+  const s = await getSubmissions(cik), since = new Date(Date.now() - 3 * 365 * 864e5).toISOString().slice(0, 10);
+  for (const old of s ? PREDECESSORS[cik] ?? [] : []) {
+    if (joinFilings(s.filings.recent, (await getSubmissions(old))?.filings?.recent, since, old)) writeFileSync(`${RAW}/submissions/${cik}.json.gz`, gzipSync(JSON.stringify(s)));
+  }
+  return s;
+}
+
+// The SEC list runs roughly from largest to smallest company. Keep the operating companies, also those
+// too new on the market to have filed an annual report, and skip commodity funds.
+const ranked = [...byCik.values()].slice(0, COUNT * 2);
 const usable = new Map<number, Row & { sic: string; industry: string; form: string }>();
 await pool(ranked, 16, async (row) => {
-  const s = await getJson(`${RAW}/submissions/${row.cik}.json.gz`, `https://data.sec.gov/submissions/CIK${id(row.cik)}.json`, SEC, secTurn);
-  // Newest annual report wins, for companies that switched between the two kinds.
-  const form = s?.filings?.recent?.form?.find((f: string) => ["10-K", "20-F", "40-F"].includes(f)) ?? (PREDECESSORS[row.cik] ? "10-K" : null);
+  const s = await submissionsOf(row.cik), form = s && formOf(s.filings.recent.form);
   if (form && s.sic !== "6221") usable.set(row.cik, { ...row, sic: s.sic, industry: s.sicDescription, form });
 });
 const chosen = ranked.filter((r) => usable.has(r.cik)).slice(0, COUNT).map((r) => usable.get(r.cik)!);
@@ -128,7 +137,7 @@ await Promise.all([
     try {
       const json = await getFacts(cik);
       if (!json) { failed.push(`${symbol}: no SEC facts`); return; }
-      const submissions = await getJson(`${RAW}/submissions/${cik}.json.gz`, `https://data.sec.gov/submissions/CIK${id(cik)}.json`, SEC, secTurn);
+      const submissions = await submissionsOf(cik);
       if (submissions) for (const p of await saveReports(RAW, cik, submissions.filings.recent, json.facts ?? {}, reportGet, hasOwnLabels(symbol))) failed.push(`${symbol}: ${p}`);
       for (const old of PREDECESSORS[cik] ?? []) await getFacts(old);
     } catch (e) { failed.push(`${symbol}: ${(e as Error).message}`); }

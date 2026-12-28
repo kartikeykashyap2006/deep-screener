@@ -4,7 +4,7 @@ import { RANGES, type Range } from "../../../shared/types.ts";
 import { useSlots } from "../chart/useCharts.ts";
 import { fixed } from "../format.ts";
 import { Link, replace, useUrl } from "../nav.tsx";
-import { useScreener } from "../screenerData.ts";
+import { indexOf, useScreener } from "../screenerData.ts";
 import { useUser } from "../store.ts";
 import { Change, Failed, Loading } from "../ui.tsx";
 import { asOf, dayChange, useQuotes } from "../watchlist/quotes.ts";
@@ -33,6 +33,9 @@ export default function Compare() {
   const catalog = useCatalog(), { data, error, retry } = useScreener(), slots = useSlots(symbols), user = useUser();
   const { quotes } = useQuotes(symbols), names = useMemo(() => new Map(catalog.flatMap((c) => [c.symbol, ...c.aliases].map((s) => [s, c.name] as const))), [catalog]);
   const lead = symbols[0], peers = useMemo(() => (lead ? peersOf(lead, data, catalog).filter((s) => !symbols.includes(s)).slice(0, 6) : []), [lead, data, catalog, symbols]);
+  /** Second share classes and preferred shares, with the ticker the company's figures are under. */
+  const others = symbols.flatMap((s): [string, string][] => { const c = catalog.find((c) => c.aliases.includes(s)); return c && c.symbol !== s ? [[s, c.symbol]] : []; });
+  const none = !!data && symbols.every((s) => indexOf(data, s) < 0);
   document.title = symbols.length ? `Compare ${symbols.join(", ")}` : "Compare · Deep Screener";
 
   const picker = <Picker catalog={catalog} any label="Add a company to compare" placeholder={symbols.length ? "Add another" : "Company or ticker"} exclude={symbols} disabled={symbols.length >= MOST} onPick={(s) => choose([...symbols, s])} />;
@@ -68,11 +71,13 @@ export default function Compare() {
         {symbols.length >= MOST ? <span className="dim small">Six is the most that fit side by side.</span> : peers.length > 0 && <div className="cmp-peers"><span className="dim small">Similar to {lead}:</span>{peers.map((s) => <button key={s} type="button" className="ch-chip" title={names.get(s)} onClick={() => choose([...symbols, s])}>+ {s}</button>)}</div>}
       </div>
       <p className="dim small">{asOf(quotes, symbols)}</p>
+      {others.map(([s, main]) => <p key={s} className="notice">{s} is another share of {names.get(main) ?? main}, so its company figures are under {main}. <button type="button" onClick={() => choose([...new Set(symbols.map((x) => (x === s ? main : x)))])}>Use {main} instead</button></p>)}
+      {none && symbols.length > 1 && !others.length && <p className="notice">Only prices can be compared here, because none of these are companies we have figures for.</p>}
       {symbols.length === 1 && <p className="notice">Add one more company to compare it with {names.get(lead) ?? lead}.</p>}
       <Race symbols={symbols} slots={slots} range={range} onRange={(r: Range) => set({ r: r === "1Y" ? null : r })} />
       {data ? <MetricGrid data={data} symbols={symbols} slots={slots} onlyDifferent={different} onOnlyDifferent={(v) => set({ d: v ? "1" : null })} />
         : <section><div className="cmp-head"><h2>All the numbers</h2></div>{error ? <Failed error="The table of numbers isn't available right now." retry={retry} /> : <Loading />}</section>}
-      <YearLines symbols={symbols} slots={slots} metric={metric} onMetric={(m) => set({ m: m === "revenue" ? null : m })} />
+      {!none && <YearLines symbols={symbols} slots={slots} metric={metric} onMetric={(m) => set({ m: m === "revenue" ? null : m })} />}
     </div>
   );
 }

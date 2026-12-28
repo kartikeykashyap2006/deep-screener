@@ -5,7 +5,7 @@ import type { UserData } from "../shared/types.ts";
 import { sameSite, sessionCookie } from "../worker/auth.ts";
 import { mergeReports, toEvents, toTrend } from "../worker/finnhub.ts";
 import worker, { Store } from "../worker/index.ts";
-import { toCandles, toMini, type Env } from "../worker/market.ts";
+import { closeOn, toCandles, toChart, toMini, type Env } from "../worker/market.ts";
 import { fromFinnhub, merge, parseRss } from "../worker/news.ts";
 import { mergeUser, same } from "../web/src/storeMerge.ts";
 
@@ -121,11 +121,20 @@ test("bars: gaps are dropped and the extra last bar joins the one before", () =>
   const week = 7 * 86400, k = toCandles("A", "1wk", bar([0, week, 2 * week, 2 * week + 3 * 86400], [10, null, 12, 20]));
   assert.deepEqual([k.t, k.c, k.h, k.l, k.v], [[0, 2 * week], [10, 20], [11, 21], [9, 11], [5, 5]]);
 });
+test("a year-to-date chart starts at the last close of the year before", () => {
+  const jan2 = Date.UTC(2026, 0, 2, 14, 30) / 1000, bars = (t: number) => ({ meta: { chartPreviousClose: 69.91 }, timestamp: [t, t + 86400], indicators: { quote: [{ close: [69.12, 67.94] }] } });
+  assert.deepEqual(toChart("YTD", bars(jan2)).points.map((p) => p[1]), [69.91, 69.12, 67.94]);
+  assert.equal(toChart("YTD", bars(jan2 + 90 * 86400)).points.length, 2);
+  assert.equal(toChart("1Y", bars(jan2)).points.length, 2);
+});
 test("small quotes: a normal day, a quiet market and an unknown ticker", () => {
-  assert.deepEqual(toMini({ timestamp: [100, 200], close: [5, 6], previousClose: 4, fulldayPrice: 6.1 }), { price: 6.1, previousClose: 4, time: 200_000, spark: [5, 6] });
+  assert.deepEqual(toMini({ timestamp: [100, 200], close: [5, 6], previousClose: 4, fulldayPrice: 6.1 }), { price: 6, previousClose: 4, time: 200_000, spark: [5, 6] });
   const d = 86400, noon = 17 * 3600;
   assert.deepEqual(toMini({ timestamp: [noon, noon + 900, d + noon, d + noon + 900], close: [1, 2, 3, 4], previousClose: 9 }), { price: 4, previousClose: 2, time: (d + noon + 900) * 1000, spark: [3, 4] });
   assert.equal(toMini({ timestamp: [], close: null, fulldayPrice: 0 }), null);
+  // The official close replaces the last five-minute price, but only when it is of the same day.
+  assert.equal(closeOn({ timestamp: [noon, d + noon], close: [7, 8.123456] }, d + noon + 3600), 8.1235);
+  assert.equal(closeOn({ timestamp: [noon, d + noon], close: [7, null] }, d + noon + 3600), null);
 });
 
 const feed = `<rss><channel><title>x</title><item><title><![CDATA[A & B <b>rise</b>]]></title><link>https://www.fool.com/a/b/c/?.tsrc=rss</link><pubDate>Sun, 27 Dec 2026 17:50:02 +0000</pubDate><description>It&amp;#39;s &lt;script&gt;x&lt;/script&gt; up</description></item>

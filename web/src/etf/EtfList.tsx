@@ -77,7 +77,7 @@ export default function EtfList() {
                 <tr key={e.symbol}>
                   <th scope="row"><span className="etf-who"><Star symbol={e.symbol} /><Link to={`/etf/${e.symbol}`}><b>{e.symbol}</b><span>{e.name}</span></Link></span></th>
                   <td className="etf-kind">{e.category}</td>
-                  <td className="num" data-label="Assets">{short(e.assets, "$", 1)}{e.wholeFund && <span className="dim" title="Counts the fund's other share classes too">*</span>}</td>
+                  <td className="num" data-label="Assets">{short(e.assets, "$")}{e.wholeFund && <span className="dim" title="Counts the fund's other share classes too">*</span>}</td>
                   <td className="num" data-label="1 year"><Change value={e.return1Y} digits={1} /></td>
                   <td className="num" data-label="5 yr/yr"><Change value={e.return5Y} digits={1} /></td>
                   <td className="num" data-label="Yield">{percent(e.dividendYield, 1)}</td>

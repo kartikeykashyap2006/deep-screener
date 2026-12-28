@@ -1,5 +1,6 @@
 // Where a company's sales come from: by product, business and region, out of its yearly reports.
 // `node --env-file=.env pipeline/segments.ts --fetch` reads the reports (resumable); the company build uses what it saved.
+import { filerOf, folderOf } from "./listed.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { Company, PartsBy, Table } from "../shared/types.ts";
@@ -219,7 +220,7 @@ async function fetchParts() {
       }
     }
   };
-  type Job = { cik: number; symbol: string; accn: string; doc: string; filed: string };
+  type Job = { cik: number; filer: number; symbol: string; accn: string; doc: string; filed: string };
   // A yearly report covers two or three years, so every third one gives the whole history.
   const rounds: Job[][] = Array.from({ length: back }, () => []);
   for (const c of JSON.parse(readFileSync(`${RAW}/universe.json`, "utf8")) as { cik: number; symbol: string }[]) {
@@ -228,14 +229,14 @@ async function fetchParts() {
     const r = JSON.parse(gz(file)).filings.recent, yearly = r.form.flatMap((f: string, i: number) => (/^(10-K|20-F|40-F)$/.test(f) && r.filingDate[i] > "2010" ? [i] : []));
     // Without a breakdown in the latest report, older ones are not worth the wait.
     const latest = `${DIR}/${c.cik}-${r.accessionNumber[yearly[0]]}.json.gz`, reach = existsSync(latest) && !(JSON.parse(gz(latest)) as PartReport).facts.some((f) => f.where.length) ? 1 : back;
-    for (let n = 0; n < reach; n++) { const i = yearly[n * 3]; if (i !== undefined) rounds[n].push({ cik: c.cik, symbol: c.symbol, accn: r.accessionNumber[i], doc: r.primaryDocument[i], filed: r.filingDate[i] }); }
+    for (let n = 0; n < reach; n++) { const i = yearly[n * 3]; if (i !== undefined) rounds[n].push({ cik: c.cik, filer: filerOf(r, i, c.cik), symbol: c.symbol, accn: r.accessionNumber[i], doc: r.primaryDocument[i], filed: r.filingDate[i] }); }
   }
   const queue = rounds.flat().filter((j) => !existsSync(`${DIR}/${j.cik}-${j.accn}.json.gz`)), failed: string[] = [];
   let done = 0, empty = 0;
   console.log(`${queue.length} yearly reports to read`);
   const work = async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
-      const { cik, symbol, accn, doc, filed } = job, folder = `https://www.sec.gov/Archives/edgar/data/${cik}/${accn.replaceAll("-", "")}`;
+      const { cik, symbol, accn, doc, filed } = job, folder = folderOf(job.filer, accn);
       try {
         let name: string | null = filed > "2019-06" && /\.html?$/.test(doc) ? doc.replace(/\.html?$/, "_htm.xml") : null, xml = name ? await get(`${folder}/${name}`) : null;
         if (!xml) {

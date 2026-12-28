@@ -14,7 +14,7 @@ export function getJson<T>(url: string): Promise<T> {
 }
 
 async function load<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+  const res = await fetch(url).catch(() => { throw new Error("Couldn't reach Deep Screener. Check your connection and try again."); });
   if (res.status === 401) { location.reload(); throw new Error("Logged out"); }
   const body = await res.json().catch(() => null);
   if (!res.ok || body === null) throw new Error(body?.error ?? "Couldn't load this. Check your connection and try again.");

@@ -39,12 +39,22 @@ export function Overview({ company, price }: { company: Company; price?: number 
   };
   const times = (k: Multiple) => beside((usual[k]?.count ?? 0) >= 36 ? usual[k]!.median : null, k, (v) => fixed(v, 1)), share = (k: string, metric = k) => beside(usualOf(table.rows[k]), metric, (v) => percent(v, 1));
   const loss = (now.eps ?? t("netIncome") ?? 0) < 0;
+  // Before the first yearly report there is no 12-month figure: the latest quarter, against the same one a year earlier.
+  const last = c.quarterly.labels.at(-1), quarter = (k: string, show: (v: Value) => string) => {
+    const row = c.quarterly.rows[k] ?? [], v = row.at(-1) ?? null, was = row.at(-5) ?? null, g = v !== null && was !== null && was > 0 ? v / was - 1 : null;
+    return <>{show(v)}{g !== null && <span className={g >= 0 ? "up" : "down"}> {percent(g, 1, true)}</span>}</>;
+  };
+  const recent: Row[] = [["Revenue", "revenue"], ["Net income", "netIncome"], ["EPS", "epsDiluted"], ["Free cash flow", "freeCashFlow"]].map(([name, k]) =>
+    [`${name} (${last})`, `The latest quarter alone. The percentage compares it with the same quarter a year earlier. ${helpFor(k === "epsDiluted" ? "eps" : k) ?? ""}`, quarter(k, (v) => (k === "epsDiluted" ? fixed(v) : short(v, "$")))]);
   const left: Row[] = [
     ["Market cap", helpFor("marketCap"), short(now.cap, "$")],
-    ["Revenue (TTM)", helpFor("revenue"), <>{short(t("revenue"), "$")}{change("revenue")}</>],
-    ["Net income (TTM)", helpFor("netIncome"), <>{short(t("netIncome"), "$")}{change("netIncome")}</>],
-    ["EPS (TTM)", "Earnings per share: a year of profit divided by the number of shares.", <>{fixed(now.eps)}{now.eps !== null && change("epsDiluted")}</>],
-    ["Free cash flow (TTM)", helpFor("freeCashFlow"), short(t("freeCashFlow"), "$")],
+    ...(c.young ? recent : []),
+    ...(c.young ? [] : [
+      ["Revenue (TTM)", helpFor("revenue"), <>{short(t("revenue"), "$")}{change("revenue")}</>],
+      ["Net income (TTM)", helpFor("netIncome"), <>{short(t("netIncome"), "$")}{change("netIncome")}</>],
+      ["EPS (TTM)", "Earnings per share: a year of profit divided by the number of shares.", <>{fixed(now.eps)}{now.eps !== null && change("epsDiluted")}</>],
+      ["Free cash flow (TTM)", helpFor("freeCashFlow"), short(t("freeCashFlow"), "$")],
+    ] satisfies Row[]),
     ["P/E ratio", helpFor("pe"), now.pe === null && loss ? "Loss-making" : fixed(now.pe), times("pe")],
     ["Price / sales", helpFor("ps"), fixed(now.ps), times("ps")],
     ["Price / book", helpFor("pb"), fixed(now.pb), times("pb")],
@@ -67,7 +77,8 @@ export function Overview({ company, price }: { company: Company; price?: number 
     ...(nextDay ? [["Next results, estimate", "Worked out from the day the company reported a year ago, so it can be a week off. The Earnings tab says more.", <Link to={`/stock/${company.symbol}/earnings`}>{date(nextDay.date)}</Link>] as Row] : []),
     ["Financials up to", "The end of the latest period the company has reported.", company.ttm.ends[0] ? date(company.ttm.ends[0]) : NONE],
   ];
-  const stats = (rows: Row[]) => <dl>{rows.map(([k, help, v, extra]) => <div key={k}><dt><Term help={help}>{k}</Term></dt><dd>{v}</dd>{extra && <dd className="stk-usual">{extra}</dd>}</div>)}</dl>;
+  // A company with a price but no statements shows only what is known.
+  const stats = (all: Row[]) => { const rows = company.bare ? all.filter((r) => r[2] !== NONE) : all; return rows.length ? <dl>{rows.map(([k, help, v, extra]) => <div key={k}><dt><Term help={help}>{k}</Term></dt><dd>{v}</dd>{extra && <dd className="stk-usual">{extra}</dd>}</div>)}</dl> : null; };
   return (
     <>
       <ForeignNote company={company} />

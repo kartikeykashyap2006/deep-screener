@@ -83,11 +83,11 @@ export const StandOut = memo(function StandOut({ symbol, context }: { symbol: st
 
 const SMALL: [string, string, string, MetricKind][] = [["revenue", "Revenue", "income", "money"], ["netIncome", "Net income", "income", "money"], ["freeCashFlow", "Free cash flow", "cash", "money"], ["sharesDiluted", "Share count", "income", "volume"]];
 export const SmallCharts = memo(function SmallCharts({ c }: { c: Company }) {
-  const t = c.annual, labels = t.labels.slice(-20);
+  const t = c.young ? c.quarterly : c.annual, labels = t.labels.slice(-20), unit = c.young ? "quarter" : "year";
   if (!labels.length) return null;
   return (
     <section className="stk-section">
-      <h2>{labels.length} {labels.length === 1 ? "year" : "years"} at a glance</h2>
+      <h2>{labels.length} {unit}{labels.length === 1 ? "" : "s"} at a glance</h2>
       <div className="stk-four">{SMALL.filter(([key]) => t.rows[key]?.some((v) => v !== null)).map(([key, name, tab, kind]) => <div key={key}><h3><Link to={`/stock/${c.symbol}/${tab}`}>{name}</Link></h3>
         <Bars small name={name} labels={labels} values={(t.rows[key] ?? t.ends.map(() => null)).slice(-20)} format={(v) => show(v, kind)} tick={(v) => short(v, kind === "money" ? "$" : "", 0)} /></div>)}</div>
     </section>

@@ -20,14 +20,16 @@ export function MetricGrid({ data, symbols, slots, onlyDifferent, onOnlyDifferen
   }, [data, symbols, onlyDifferent]);
   const missing = symbols.filter((s) => indexOf(data, s) < 0);
   const facts: [string, "sector" | "industry" | "country" | "updated"][] = [["Sector", "sector"], ["Industry", "industry"], ["Country", "country"], ["Figures up to", "updated"]];
+  if (missing.length === symbols.length) return null;
   return (
     <section aria-labelledby="cmp-numbers">
       <div className="cmp-head"><h2 id="cmp-numbers">All the numbers</h2><label className="check"><input type="checkbox" checked={onlyDifferent} onChange={(e) => onOnlyDifferent(e.target.checked)} /> Only show differences</label></div>
       <p className="dim small">A dot and bold type mark the strongest figure in a row, going by the usual reading. It isn't a verdict: a low price can have a reason.{onlyDifferent && " Rows within 10% of each other are hidden."}</p>
+      {symbols.length > 2 && <p className="dim small cmp-swipe">Swipe the table sideways to see all {symbols.length}.</p>}
       <div className="scroll cmp-scroll" tabIndex={0} role="region" aria-label="Metrics by company">
         <table className="cmp-table cmp-metrics">
           <thead><tr><th scope="col">Company</th>{symbols.map((s) => <th key={s} scope="col" className={`ch-${slots[s]}`}><i className="ch-swatch" />{s}</th>)}</tr></thead>
-          <tbody>{facts.map(([name, key]) => <tr key={key}><th scope="row">{name}</th>{symbols.map((s) => { const v = data[key]?.[indexOf(data, s)]; return <td key={s} className="cmp-text">{v ? (key === "updated" ? date(v) : v) : "–"}</td>; })}</tr>)}</tbody>
+          <tbody>{facts.map(([name, key]) => <tr key={key}><th scope="row">{name}</th>{symbols.map((s) => { const v = data[key]?.[indexOf(data, s)]; return <td key={s} className="cmp-text"><span>{v ? (key === "updated" ? date(v) : v) : "–"}</span></td>; })}</tr>)}</tbody>
           {groups.map(({ group, metrics }) => (
             <tbody key={group}>
               <tr className="cmp-group"><th scope="rowgroup">{group}</th>{symbols.map((s) => <td key={s} aria-hidden="true">{s}</td>)}</tr>
@@ -39,7 +41,7 @@ export function MetricGrid({ data, symbols, slots, onlyDifferent, onOnlyDifferen
           ))}
         </table>
       </div>
-      <p className="dim small">Prices as of {date(data.priceDate)}; financials from the latest filings.{missing.length > 0 && ` ${missing.join(", ")} isn't in the screener data, so only its price is compared.`}</p>
+      <p className="dim small">Prices as of {date(data.priceDate)}; financials from the latest filings.{missing.length > 0 && ` We have no company figures for ${missing.join(", ")}, so only the price is compared.`}</p>
     </section>
   );
 }
