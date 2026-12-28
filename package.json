@@ -18,7 +18,7 @@
     "data:etfs": "node --env-file-if-exists=.env pipeline/etfs.ts",
     "data:update": "node --env-file-if-exists=.env pipeline/update.ts",
     "data": "npm run data:update -- --funds",
-    "test": "node --test \"test/*.test.ts\"",
+    "test": "node --test --test-force-exit \"test/*.test.ts\"",
     "build": "tsc --noEmit && mkdir -p dist && rsync -a --delete --delete-excluded --exclude .DS_Store data/site/ dist/data/ && rm -rf dist/assets && vite build",
     "dev": "npm run build && wrangler dev --port 8788",
     "check": "tsc --noEmit",
