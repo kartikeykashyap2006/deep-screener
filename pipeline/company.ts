@@ -54,8 +54,8 @@ export function dropFalseZeros(annual: Table) {
 
 /** Their cover page counts shares they bought back and still hold, or leaves out a class (Hamilton). The count behind earnings per share is the truer one. */
 const BY_EARNINGS = new Set(["ACN", "IHG", "BAP", "RLX", "HG"]);
-/** Classes the count gets wrong, from the latest yearly report: Sportradar's class B is worth a tenth of a class A, and Gerdau's preferred shares are left out. */
-const CLASS_MIX: Record<string, number> = { SRAD: 0.2771, GGB: 2.7533 };
+/** Classes the count gets wrong, from the latest yearly report: Sportradar's class B is worth a tenth of a class A, Gerdau's preferred shares are left out, and FEMSA counts units of five shares. */
+const CLASS_MIX: Record<string, number> = { SRAD: 0.2771, GGB: 2.7533, FMX: 5 };
 
 const isBank = (sic: string) => /^(602|603|6199|6211)/.test(sic);
 const round = (v: Value) => (v === null || !Number.isFinite(v) ? null : Math.abs(v) >= 1000 ? Math.round(v) : Math.round(v * 1e4) / 1e4);
