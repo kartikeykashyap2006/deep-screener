@@ -215,3 +215,17 @@ test("a newly listed company shows its quarters, last year's too, before any yea
   assert.deepEqual(s.quarterly.rows.netIncome, [777, 844, 644, null, 634, 246, 726]);
   assert.equal(s.annual.rows.netIncome.at(-1), null);
 });
+
+test("sales before beer tax give way to the figure that costs and gross profit add up to", () => {
+  const beer = { ...facts, RevenueFromContractWithCustomerIncludingAssessedTax: usd(flows(110)), Revenues: usd(flows(100)), CostOfRevenue: usd(flows(60)), GrossProfit: usd(flows(40)) };
+  const net = buildStatements({ ...facts, Revenues: usd(flows(100)) }, [])!.annual.rows.revenue, rows = buildStatements(beer, [])!.annual.rows;
+  assert.deepEqual(rows.revenue, net);
+  assert.equal(rows.grossProfit.at(-1)! + rows.costOfRevenue.at(-1)!, rows.revenue.at(-1));
+});
+
+test("profit that partly belongs to others is given without their part", () => {
+  const { NetIncomeLoss, EarningsPerShareBasic, EarningsPerShareDiluted, ...rest } = facts as Record<string, never>;
+  const both = { ...rest, ProfitLoss: usd(flows(10)), NetIncomeLossAttributableToNoncontrollingInterest: usd(flows(3)) } as typeof facts;
+  const own = buildStatements({ ...rest, NetIncomeLoss: usd(flows(7)) } as typeof facts, [])!;
+  assert.deepEqual(buildStatements(both, [])!.annual.rows.netIncome, own.annual.rows.netIncome);
+});

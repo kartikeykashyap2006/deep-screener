@@ -1,5 +1,5 @@
 // Turns one company's raw SEC facts into yearly and quarterly statements.
-import { BALANCES, FLOWS, type Item } from "./concepts.ts";
+import { BALANCES, FLOWS, OWNERS_PROFIT, type Item } from "./concepts.ts";
 import { agreeOnShares } from "./metrics.ts";
 
 export type Fact = { start?: string; end: string; val: number; accn: string; fy: number | null; fp: string | null; form: string; filed: string };
@@ -266,8 +266,10 @@ function resolve(item: Item, read: (tag: string) => Series): Series {
     options.push(sum);
   }
   if (item.parts) {
-    const whole = zip((item.exact ?? []).map(read), first), sum = zip(item.parts.map((g) => zip(g.map(read), first)), partial);
-    return zip([whole, zip([zip(options, first), sum], largest)], first);
+    const whole = zip((item.exact ?? []).map(read), first), sum = zip(item.parts.map((g, k) => zip(g.map(read), k ? first : largest)), partial); // drilling, or the total with it
+    // Dow files its total twice, once as machinery. Adding the other kinds to it would count something else on top.
+    const total = zip(options, first), twice = zip(["PaymentsToAcquireProductiveAssets", "PaymentsToAcquireMachineryAndEquipment"].map(read), ([a, b]) => (a !== null && a > 0 && a === b ? a : null));
+    return zip([whole, twice, zip([total, sum], largest)], first);
   }
   const main = zip(options, first);
   if (!item.partial) return main;
@@ -338,6 +340,57 @@ export function ownReports(facts: Facts): Facts {
   return Object.fromEntries(Object.entries(facts).map(([tag, { units }]) => [tag, { units: Object.fromEntries(Object.entries(units).map(([u, list]) => [u, list.filter((f) => !strange.has(f.accn))])) }]));
 }
 
+function withOwnersProfit(facts: Facts): Facts {
+  const less = new Map((facts.NetIncomeLossAttributableToNoncontrollingInterest?.units.USD ?? []).map((f) => [`${f.accn}|${f.start}|${f.end}`, f.val]));
+  if (!less.size || !facts.ProfitLoss?.units.USD) return facts;
+  const per = (tag: string, unit: string) => new Map((facts[tag]?.units[unit] ?? []).map((f) => [`${f.accn}|${f.start}|${f.end}`, f.val]));
+  const eps = per("EarningsPerShareBasic", "USD/shares"), shares = per("WeightedAverageNumberOfSharesOutstandingBasic", "shares");
+  const list = facts.ProfitLoss.units.USD.flatMap((f) => {
+    const key = `${f.accn}|${f.start}|${f.end}`, n = less.get(key), each = eps.get(key), count = shares.get(key);
+    // Mastercard's "ProfitLoss" is already the owners' part. Profit per share times the shares shows which one is.
+    if (n === undefined || n === f.val) return [];
+    // Without figures per share (Hagerty gives them by class only) the subtraction is all there is.
+    if (each === undefined || !count ? n <= 0 : Math.abs(f.val - n - each * count) >= Math.abs(f.val - each * count)) return [];
+    return [{ ...f, val: f.val - n }];
+  });
+  return { ...facts, [OWNERS_PROFIT]: { units: { USD: list } } };
+}
+
+/** What the newest yearly report says about the years before it, by label and month. */
+function comparatives(facts: Facts, tags: string[]): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>(), yearly = (f: { start?: string; end: string; form: string }) => /^10-K/.test(f.form) && !!f.start && Math.abs(day(f.end) - day(f.start) - 365) < 20;
+  const all = tags.flatMap((tag) => (facts[tag]?.units.USD ?? []).filter(yearly).map((f) => ({ tag, f }))), end = all.reduce((m, { f }) => (f.end > m ? f.end : m), "");
+  const filed = all.reduce((m, { f }) => (f.end === end && f.filed > m ? f.filed : m), "");
+  for (const { tag, f } of all) if (f.filed === filed) out.set(tag, (out.get(tag) ?? new Map()).set(f.end.slice(0, 7), f.val));
+  return out;
+}
+
+/**
+ * A company that sold a large part restates the years before, sometimes under another label (Array Digital's towers
+ * after its phone business). The label that gives the latest year then also decides the two before it.
+ */
+const RESTATED = ["revenue", "costOfRevenue", "grossProfit", "rnd", "sga", "operatingIncome", "operatingCashFlow", "capex"];
+function asLastTold(main: Series, item: Item, years: Year[], facts: Facts, read: (tag: string) => Series, positive: boolean): Series {
+  const told = comparatives(facts, [...(item.exact ?? []), ...(item.max ?? []), ...(item.tags ?? [])]), last = main.year.findLastIndex((v) => v !== null);
+  const month = (i: number) => iso(years[i].end).slice(0, 7), latest = main.year[last];
+  if (last < 1 || last < years.length - 2 || !latest || !Number.isFinite(years[last].end)) return main;
+  // Two very different profits for one year: the report is another company's, from before a merger (Infleqtion).
+  const merged = (j: number) => {
+    const profits = (facts.NetIncomeLoss?.units.USD ?? []).filter((f) => f.start && f.val && f.end.slice(0, 7) === month(j) && Math.abs(day(f.end) - day(f.start) - 365) < 20).map((f) => Math.abs(f.val));
+    return profits.length > 1 && Math.max(...profits) > 20 * Math.min(...profits);
+  };
+  const same = [...told].filter(([, m]) => m.get(month(last)) === latest), out = zip([main], first);
+  for (const j of [last - 1, last - 2]) {
+    if (j < 0 || main.year[j] === null || years[j].stub || !Number.isFinite(years[j].end)) continue;
+    const now = same.flatMap(([tag, m]) => { const v = m.get(month(j)); return v ? [{ tag, v }] : []; });
+    if (!now.length || now.some(({ v }) => alike(v, main.year[j], 0.03)) || (positive && now[0].v < 0) || merged(j)) continue;
+    // Its quarters only where they come to the restated year. The rest are still on the old basis.
+    const s = read(now[0].tag), sum = total(s.quarter[j]), fits = sum !== null && alike(sum, now[0].v, 0.01), none = () => s.quarter[j].map(() => null);
+    out.year[j] = now[0].v; out.quarter[j] = fits ? [...s.quarter[j]] : none(); out.toDate[j] = fits ? [...s.toDate[j]] : none(); out.known[j] = fits ? [...s.known[j]] : none();
+  }
+  return out;
+}
+
 /**
  * After a spin-off the same nine months exist twice: as first reported, and restated without the part that left.
  * The full year may be on either basis. Whichever leaves a fourth quarter like the other three belongs with it.
@@ -368,6 +421,13 @@ function withoutExcise(sales: Series, read: (tag: string) => Series): Series {
   const fits = sales.year.some((v, i) => v !== null && net.year[i] !== null && tax.year[i] !== null && tax.year[i]! > 0.05 * v && Math.abs((v - tax.year[i]!) / net.year[i]! - 1) < 0.01);
   if (!fits || sales.year[last] !== net.year[last]) return sales;
   return zip([sales, net, tax], ([all, without, taxes]) => without ?? minus(all, taxes));
+}
+
+/** Molson Coors files the two the wrong way round: "excluding" taxes is the larger one. */
+function swappedExcise(sales: Series, read: (tag: string) => Series): Series {
+  const net = read("RevenueFromContractWithCustomerIncludingAssessedTax"), gross = read("RevenueFromContractWithCustomerExcludingAssessedTax"), tax = read("ExciseAndSalesTaxes");
+  const fits = sales.year.some((v, i) => v !== null && v === gross.year[i] && net.year[i] !== null && tax.year[i] !== null && tax.year[i]! > 0.05 * v && Math.abs((v - tax.year[i]!) / net.year[i]! - 1) < 0.01);
+  return fits ? zip([sales, gross, net, tax], ([all, before, after, taxes]) => (all === null || all !== before ? all : after ?? minus(all, taxes))) : sales;
 }
 
 // Some filers give share counts in thousands or millions while saying "ones". Profit divided by
@@ -410,8 +470,12 @@ function derive(rows: Record<string, Value[]>, isBank: boolean, lender: boolean)
     const sales = r("revenue"), sides = [rows.revenue[i - 1], rows.revenue[i + 1]].filter((v) => v != null);
     if (sales !== null && sides.length === 2 && sales > 20 * Math.max(...sides) && sales > 10 * (r("totalAssets") ?? Infinity)) rows.revenue[i] = null;
     if (isBank) rows.costOfRevenue[i] = rows.grossProfit[i] = null;
+    // Mercury General's only "cost of revenue" is a side business a four-hundredth the size of its premiums.
+    if (r("grossProfit") === null && r("revenue") !== null && r("costOfRevenue") !== null && r("costOfRevenue")! > 0 && r("revenue")! > 1e9 && r("costOfRevenue")! < 0.005 * r("revenue")!) rows.costOfRevenue[i] = null;
     const reportedGross = r("grossProfit") !== null;
     if (r("grossProfit") === null) rows.grossProfit[i] = minus(r("revenue"), r("costOfRevenue"));
+    // Gross profit above the sales is from before a part was sold.
+    else if (r("revenue") !== null && r("revenue")! > 0 && r("grossProfit")! > 1.02 * r("revenue")! && (r("costOfRevenue") ?? 0) >= 0) rows.grossProfit[i] = rows.costOfRevenue[i] = null;
     else if (r("revenue") !== null) rows.costOfRevenue[i] = minus(r("revenue"), r("grossProfit"));
     // Some companies (UnitedHealth, for one) report the cost of only part of what they sell.
     // If most of the gap down to operating income is unexplained, a gross profit would mislead.
@@ -474,6 +538,9 @@ function officialTotal(sales: Series, read: (tag: string) => Series): Series {
  * profit must give the sales, so where one label fits that exactly and the largest doesn't, it is the right one.
  */
 function balancedSales(sales: Series, read: (tag: string) => Series): Series {
+  // Boston Beer files its sales before beer tax too: cost of sales plus gross profit show which figure the accounts start from.
+  const names = ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet"].map(read), cost = zip(["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold"].map(read), first), gross = read("GrossProfit");
+  sales = zip([sales, cost, gross, ...names], ([all, c, g, ...rest]) => (all === null || c === null || g === null || c <= 0 || g <= 0 || all === rest[0] /* Caterpillar: the total, with its lending */ || near(all / (c + g), 1, 0.01) ? all : rest.find((v) => v !== null && near(v / (c + g), 1, 0.001)) ?? all));
   const both = [["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet"].map(read), [read("CostsAndExpenses"), read("OperatingIncomeLoss")]].flat();
   return zip([sales, ...both], ([all, ...rest]) => {
     const [costs, profit] = rest.slice(-2);
@@ -483,9 +550,10 @@ function balancedSales(sales: Series, read: (tag: string) => Series): Series {
 }
 
 export function buildStatements(filed: Facts, splits: Split[], isBank = false, hedges = false, lender = false) {
-  const facts = ownReports(filed);
+  const facts = withOwnersProfit(ownReports(filed));
   const years = findYears(facts);
   if (!years.length) return null;
+  const soldFrom: Value[] = [];
   const all: Record<string, Series> = {}, labels: Record<string, Series[]> = {};
   const asRestated = restatedYears(resolve(FLOWS.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false)));
   for (const [name, item] of Object.entries(FLOWS)) {
@@ -503,14 +571,25 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
       all[name] = zip([all[name], d, a, own], ([v, dep, off, stated]) => (stated !== null || v === null || off === null || off <= 0 ? v : off > v || alike(v, dep, 0.02) ? Math.max(v, dep ?? 0) + off : Math.max(v, (dep ?? 0) + off)));
     }
     all[name] = steady(name, all[name], labels[name]);
+    if (name === "revenue") soldFrom.push(...all.revenue.year);
+    if (RESTATED.includes(name)) all[name] = asLastTold(all[name], item, years, facts, read, NEVER_NEGATIVE.has(name));
   }
+  // Costs still on the basis from before the sale say nothing about the sales that are left.
+  all.revenue.year.forEach((v, j) => {
+    if (v === null || v === soldFrom[j] || soldFrom[j] == null) return;
+    for (const name of ["costOfRevenue", "grossProfit"]) {
+      const told = comparatives(facts, FLOWS[name].tags!), month = iso(years[j].end).slice(0, 7);
+      if (all[name].year[j] !== null && ![...told.values()].some((m) => alike(m.get(month) ?? null, all[name].year[j]))) { all[name].year[j] = null; all[name].quarter[j] = all[name].quarter[j].map(() => null); all[name].toDate[j] = all[name].toDate[j].map(() => null); }
+    }
+  });
   if (hedges) all.revenue = officialTotal(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   // Annaly and other mortgage funds state no total: the interest they receive is their income. Only when nothing else is known.
   if (lender && all.revenue.year.at(years.at(-1)!.open ? -2 : -1) == null && all.revenue.quarter.at(-1)!.every((v) => v === null)) {
     all.revenue = zip([all.revenue, flowSeries(readTag(facts, "InterestIncomeOperating", FLOWS.revenue, splits), years, false, asRestated)], first);
   }
-  all.revenue = balancedSales(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   all.revenue = withoutExcise(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
+  all.revenue = swappedExcise(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
+  all.revenue = balancedSales(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   for (const [shares, eps] of [["sharesBasic", "epsBasic"], ["sharesDiluted", "epsDiluted"]]) fixUnits(all[shares], all[eps], all.netIncome);
   // Quarters no report ever covered alone, not even their profit.
   const unseen = all.netIncome.quarter.map((q, i) => q[0] === null && all.netIncome.year[i] === null && years[i].quarters[0] !== null);
@@ -530,7 +609,7 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
       if ((item.average && (q[3] < full / 2 || q[3] > full * 2)) || (name === "revenue" && q[3] < 0 && full > 0)) q[3] = null;
     });
     // Nine months on the old basis against a restated year (Tiptree) leave a last quarter below zero.
-    if (name === "revenue") s.quarter.forEach((q, i) => { if (q[3] !== null && q[3] < 0 && (s.year[i] ?? 0) > 0 && q.slice(0, 3).every((v) => v !== null && v > 0)) q[3] = null; });
+    if (name === "revenue" || name === "costOfRevenue") s.quarter.forEach((q, i) => { if (q[3] !== null && q[3] < 0 && (s.year[i] ?? 0) > 0 && q.slice(0, 3).every((v) => v !== null && v > 0)) q[3] = null; });
   }
   // Yearly EPS minus three quarters goes wrong when the share count moved a lot (a new listing, a merger).
   // Where it can't be squared with the quarter's profit, divide that by the shares instead.
@@ -617,6 +696,8 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
     if (n !== null && n < 0 && (ttm.rows[eps]?.[0] ?? 0) > 0) ttm.rows[eps] = [s ? n / s : null];
   }
   for (const rows of [annual.rows, quarterly.rows, ttm.rows, before]) derive(rows, isBank, lender || isBank);
+  // Costs below zero happen where contracts are revalued (Cheniere). Elsewhere two reports didn't fit together.
+  if (!hedges) for (const rows of [annual.rows, quarterly.rows]) rows.costOfRevenue?.forEach((v, i) => { if (v !== null && v < 0) for (const k of ["costOfRevenue", "grossProfit", "opex"]) if (rows[k]) rows[k][i] = null; });
 
   // Drop leading periods that hold almost nothing.
   for (const t of [annual, quarterly]) {

@@ -71,6 +71,11 @@ async function loadForeign(): Promise<BuildForeign | null> {
 }
 
 /** Their extra voting shares have no or little claim on the business, and the exchange counts them in full. */
+/**
+ * Lines filed under a label that means something else: the profit of the divisions, before shared costs and
+ * write-downs, as operating income; and spending with whole companies bought in it (Matador).
+ */
+const MISLABELLED: Record<string, string> = { NGVT: "OperatingIncomeLoss", DXC: "OperatingIncomeLoss", REG: "OperatingIncomeLoss", SLB: "OperatingIncomeLoss", MTDR: "PaymentsToAcquireProductiveAssets" };
 const SPECIAL_VOTES = new Set(["RACE", "ONON", "KLAR"]);
 
 export async function buildCompany(c: Listed, market: Bar[] | null, today: string): Promise<Result> {
@@ -118,6 +123,7 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   if (classes !== null) classes = splits.reduce((n, s) => (s.date > classesFiled ? n * s.ratio : n), classes);
   let built: Built | null = null;
   const home = () => {
+    if (facts["us-gaap"] && MISLABELLED[c.symbol]) delete facts["us-gaap"][MISLABELLED[c.symbol]];
     const s = facts["us-gaap"] && buildStatements(facts["us-gaap"], splits, bank, hedges, !c.sic || c.sic.startsWith("6"));
     // Reports in another currency give rows with nothing in them.
     if (!s || !s.annual.labels.length || !["netIncome", "totalAssets", "revenue"].some((k) => s.ttm.rows[k][0] !== null || s.annual.rows[k].some((v) => v !== null))) return null;

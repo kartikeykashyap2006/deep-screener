@@ -8,6 +8,9 @@
 //   parts: add these groups up, and use that where no exact label is there and it beats the rest
 //   any:  like sum, but missing groups count as zero
 import { OWN_CAPEX_TAG, OWN_CASH_TAG, OWN_DEPRECIATION_TAG, OWN_INTEREST_TAG, OWN_SALES_TAG } from "./ownlabels.ts";
+
+/** Profit less the part that belongs to minority owners, for those who only state the two (Hagerty). Worked out in statements.ts. */
+export const OWNERS_PROFIT = "OwnersProfit";
 export type Unit = "usd" | "perShare" | "shares";
 export type Item = { exact?: string[]; tags?: string[]; max?: string[]; sum?: string[][]; any?: string[][]; parts?: string[][]; partial?: string[]; unit?: Unit; average?: boolean };
 
@@ -50,7 +53,7 @@ export const FLOWS: Record<string, Item> = {
     sum: [["IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic"], ["IncomeLossFromContinuingOperationsBeforeIncomeTaxesForeign"]],
   },
   incomeTax: { tags: ["IncomeTaxExpenseBenefit", "IncomeTaxExpenseBenefitContinuingOperations"] },
-  netIncome: { tags: ["NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "ProfitLoss"] },
+  netIncome: { tags: ["NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", OWNERS_PROFIT, "ProfitLoss"] },
   epsBasic: { tags: ["EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted", "IncomeLossFromContinuingOperationsPerBasicShare", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasic"], unit: "perShare" },
   epsDiluted: { tags: ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted", "IncomeLossFromContinuingOperationsPerDilutedShare", "EarningsPerShareBasic", "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasic"], unit: "perShare" },
   sharesBasic: { tags: ["WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasicAndDiluted", "WeightedAverageLimitedPartnershipUnitsOutstanding"], unit: "shares", average: true },
@@ -87,7 +90,7 @@ export const FLOWS: Record<string, Item> = {
 };
 
 export const BALANCES: Record<string, Item> = {
-  cash: { tags: ["CashAndCashEquivalentsAtCarryingValue", "Cash", "CashAndDueFromBanks", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations"] },
+  cash: { tags: ["CashAndCashEquivalentsAtCarryingValue", "Cash", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "CashAndDueFromBanks", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations"] },
   shortInvestments: { tags: ["ShortTermInvestments", "MarketableSecuritiesCurrent", "DebtSecuritiesCurrent", "AvailableForSaleSecuritiesDebtSecuritiesCurrent", "AvailableForSaleSecuritiesCurrent", "OtherShortTermInvestments"] },
   receivables: { tags: ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent", "AccountsAndOtherReceivablesNetCurrent", "AccountsNotesAndLoansReceivableNetCurrent"] },
   inventory: { tags: ["InventoryNet", "InventoryFinishedGoodsNetOfReserves", "RetailRelatedInventoryMerchandise"] },
