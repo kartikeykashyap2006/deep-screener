@@ -4,7 +4,7 @@ import { METRIC, type MetricKind } from "../../../shared/metrics.ts";
 import type { Company, ScreenerData, Value } from "../../../shared/types.ts";
 import { Bars } from "../Bars.tsx";
 import { useJson } from "../data.ts";
-import { date, fixed, NONE, percent, short } from "../format.ts";
+import { date, fixed, NONE, percent, portion, short } from "../format.ts";
 import { Link } from "../nav.tsx";
 import { valueOf } from "../screenerData.ts";
 import { getUser, saveUser } from "../store.ts";
@@ -146,7 +146,7 @@ export const Holders = memo(function Holders({ symbol }: { symbol: string }) {
       <h2>ETFs that hold it</h2>
       <p className="dim small">{by === "money" ? `Funds with the most money in ${symbol}` : `Funds with the largest share of their money in ${symbol}`}, from their latest public reports. The percentage is {symbol}'s share of the fund.</p>
       <Segments label="Order funds by" value={by} options={[["money", "Most money"], ["share", "Largest share"]]} onChange={setBy} />
-      <ul className="stk-funds">{list.slice(0, all ? 60 : 12).map((h) => <li key={h[0]}><Link to={`/etf/${h[0]}`}><b>{h[0]}</b> <span className="dim">{fixed(h[1], 1)}%</span></Link></li>)}</ul>
+      <ul className="stk-funds">{list.slice(0, all ? 60 : 12).map((h) => <li key={h[0]}><Link to={`/etf/${h[0]}`}><b>{h[0]}</b> <span className="dim">{portion(h[1] / 100)}</span></Link></li>)}</ul>
       {list.length > 12 && <button onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${Math.min(60, list.length)}${list.length > 60 ? ` of ${list.length}` : ""}`}</button>}
     </section>
   );

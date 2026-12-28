@@ -13,7 +13,7 @@ import { AddFilter, EditFilter, FilterSheet } from "./Picker.tsx";
 import { ChartGrid, PhoneList } from "./Results.tsx";
 import { ColumnsDialog, ReadyCard, SaveDialog, ScreensDialog, ShareDialog, useCounts } from "./Screens.tsx";
 import { changes, remember, today } from "./seen.ts";
-import { DEFAULT_SORT, linkTo, MY_START, readState, readyById, usePageState, usePhone, useScrollMemory, VIEWS, yearsKey, type PageState, type SavedScreen, type Show } from "./state.ts";
+import { DEFAULT_SORT, linkTo, MY_START, readState, readyById, usePageState, usePhone, VIEWS, yearsKey, type PageState, type SavedScreen, type Show } from "./state.ts";
 import { Strip } from "./Years.tsx";
 import "./Screener.css";
 
@@ -73,7 +73,6 @@ function Page({ data }: { data: ScreenerData }) {
   const sort: Sort = state.sort.id === "symbol" || isText(state.sort.id) || data.values[state.sort.id] || extra.some((x) => x.id === state.sort.id) ? state.sort : DEFAULT_SORT;
   const sorted = useMemo(() => sortRows(data, result.rows, sort, extra.find((x) => x.id === sort.id)?.sortBy), [data, result, sort.id, sort.desc, extra]);
   const pages = Math.max(1, Math.ceil(sorted.length / PER_PAGE)), at = Math.min(page, pages), rows = useMemo(() => sorted.slice((at - 1) * PER_PAGE, at * PER_PAGE), [sorted, at]);
-  useScrollMemory(!waiting);
 
   // ---- Which screen this is, and whether it has been changed
   const saved = user.screens.find((s) => s.id === state.screen) as SavedScreen | undefined, ready = saved ? undefined : readyById(state.screen), base = saved ?? ready;

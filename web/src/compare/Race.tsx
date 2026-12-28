@@ -13,7 +13,7 @@ const long = (r: Range) => r === "5Y" || r === "MAX";
 export function Race({ symbols, slots, range, onRange }: { symbols: string[]; slots: Record<string, number>; range: Range; onRange: (r: Range) => void }) {
   const [minute, setMinute] = useState(0), [log, setLog] = useState(false);
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) setMinute((n) => n + 1); }, 60_000); return () => clearInterval(t); }, []);
-  const { charts, failed, range: at } = useCharts(symbols, range, minute);
+  const { charts, failed, retry, range: at } = useCharts(symbols, range, minute);
   const view = useMemo(() => {
     const ready = symbols.filter((s) => (charts[s]?.points.length ?? 0) > 1);
     if (!ready.length) return null;
@@ -25,11 +25,10 @@ export function Race({ symbols, slots, range, onRange }: { symbols: string[]; sl
     return { t: t.slice(from), prices, lines, late: from ? ready[first.indexOf(Math.max(...first))] : null };
   }, [charts, symbols, slots]);
   const label = useMemo(() => dateLabel(at), [at]), axis = useMemo(() => {
-    // A company listed this year would otherwise get the same year under every mark.
-    const mark = view && long(at) && view.t.at(-1)! - view.t[0] < 2 * 366 * 86400 ? dateLabel("1Y") : label;
+    const mark = view ? dateLabel(at, (view.t.at(-1)! - view.t[0]) / 86400) : label;
     return (i: number) => (view ? mark(view.t[i]) : "");
   }, [view, label, at]);
-  const missing = [...failed, ...symbols.filter((s) => charts[s] && charts[s].points.length < 2)];
+  const missing = symbols.filter((s) => charts[s] && charts[s].points.length < 2);
   const waiting = symbols.some((s) => !charts[s] && !failed.includes(s));
   return (
     <section aria-labelledby="cmp-price">
@@ -38,6 +37,7 @@ export function Race({ symbols, slots, range, onRange }: { symbols: string[]; sl
         {long(range) && <label className="check"><input type="checkbox" checked={log} onChange={(e) => setLog(e.target.checked)} /> Log scale</label>}
       </div>
       {missing.length > 0 && <p className="dim small" role="status">No prices found for {missing.join(", ")} in this range.</p>}
+      {failed.length > 0 && <p className="dim small" role="status">Prices for {failed.join(", ")} didn't load. <button type="button" onClick={retry}>Try again</button></p>}
       {view ? (
         <Plot key={at} count={view.t.length} lines={view.lines} named format={swing} axis={axis} loading={waiting} log={log && long(range) ? "ratio" : false}
           label={`Price change of ${view.lines.map((l) => l.name).join(", ")} from ${label(view.t[0], true)} to ${label(view.t.at(-1)!, true)}.`}
@@ -48,7 +48,7 @@ export function Race({ symbols, slots, range, onRange }: { symbols: string[]; sl
               <p className="ch-more">{view.lines.map((l, k) => { const from = view.prices[k][a], to = view.prices[k][b], move = from && to ? to / from - 1 : null; return <span key={l.id} className={l.color}><i className="ch-swatch" />{l.name} <b className={move === null ? "dim" : move >= 0 ? "up" : "down"}>{percent(move, 1, true)}</b>{(gap || i !== null) && <> {gap ? `${fixed(from)} → ${fixed(to)}` : fixed(to)}</>}</span>; })}</p>
             </>;
           }} />
-      ) : waiting ? <div className="plot" /> : <p className="notice">No price history to compare in this range.</p>}
+      ) : waiting ? <div className="plot" /> : failed.length === symbols.length ? null : <p className="notice">No price history to compare in this range.</p>}
       {view?.late && <p className="dim small">Starts {label(view.t[0], true)}, the first date with a price for {view.late}.</p>}
     </section>
   );

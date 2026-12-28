@@ -5,7 +5,7 @@ import { date, fixed, NONE, short } from "../format.ts";
 import { Link, replace, useUrl } from "../nav.tsx";
 import { indexOf, useScreener, valueOf } from "../screenerData.ts";
 import { useUser } from "../store.ts";
-import { Loading, Segments, Star, Term } from "../ui.tsx";
+import { Failed, Loading, Segments, Star, Term } from "../ui.tsx";
 import { useSource } from "./api.ts";
 import { addDays, currentWeek, dayName, isDate, monday, today } from "./dates.ts";
 import { LARGE, useExpected, watchedIn } from "./reports.ts";
@@ -14,7 +14,7 @@ import "./calendar.css";
 type Show = "mine" | "large" | "all";
 
 export default function Calendar() {
-  const { data } = useScreener(), { query } = useUrl(), user = useUser(), now = today(), watched = useMemo(() => watchedIn(user), [user.watchlists]), mine = useMemo(() => new Set(watched), [watched]);
+  const { data, error: lost, retry } = useScreener(), { query } = useUrl(), user = useUser(), now = today(), watched = useMemo(() => watchedIn(user), [user.watchlists]), mine = useMemo(() => new Set(watched), [watched]);
   const asked = query.get("show"), show: Show = asked === "mine" || asked === "large" || asked === "all" ? asked : mine.size ? "mine" : "large";
   const wanted = query.get("week"), first = currentWeek(now), week = isDate(wanted) ? monday(wanted) : first;
   const set = (changes: Record<string, string | null>) => {
@@ -35,7 +35,7 @@ export default function Calendar() {
         : events ? <Confirmed key={week} events={events} data={data} week={week} first={first} now={now} keep={keep} setWeek={(w) => set({ week: w === first ? null : w })} source={source} />
         : loading ? <Loading what="Loading the calendar…" />
         : data ? <Estimated data={data} now={now} first={first} week={week} keep={keep} setWeek={(w) => set({ week: w === first ? null : w })} why={reason ?? error} />
-        : <Loading what="Loading companies…" />}
+        : lost ? <Failed error={lost} retry={retry} /> : <Loading what="Loading companies…" />}
     </div>
   );
 }

@@ -44,7 +44,7 @@ function Parts({ title, help, rows }: { title: string; help?: string; rows: [str
 function Overlap({ fund, funds, catalog, name }: { fund: EtfFile; funds: Set<string>; catalog: IndexEntry[]; name: (symbol?: string, name?: string) => ReactNode }) {
   const { path, query } = useUrl(), asked = query.get("with")?.toUpperCase(), other = asked && funds.has(asked) && asked !== fund.symbol ? asked : undefined;
   const { data, error, retry } = useJson<EtfFile>(other ? `/data/etfs/${other}.json` : null, 3600_000), b = data?.symbol === other ? data : undefined;
-  const both = useMemo(() => (b ? overlap(fund, b) : null), [fund, b]), choose = (s?: string) => replace(s ? `${path}?with=${s}` : path);
+  const both = useMemo(() => (b ? overlap(fund, b) : null), [fund, b]), choose = (s?: string) => { const q = new URLSearchParams(location.search); if (s) q.set("with", s); else q.delete("with"); replace(path + (q.size ? `?${q}` : "")); };
   const quick = ["VOO", "QQQ", "VTI", "SCHD", "VXUS"].filter((s) => s !== fund.symbol && s !== other && funds.has(s)).slice(0, 4);
   const kinds = b && [mainly(fund), mainly(b)], apart = kinds && kinds[0] && kinds[1] && kinds[0] !== kinds[1] && !both?.shared.length;
   return (

@@ -515,6 +515,8 @@ function derive(rows: Record<string, Value[]>, isBank: boolean, lender: boolean)
         if (owed === null || more + short <= owed) rows.longDebt[i] = more;
       }
     }
+    // Jaguar Health's notes are all due within a year and filed twice, as notes and as current notes.
+    if (r("longDebt") !== null && r("longDebt")! > 0 && r("longDebt") === r("shortDebt") && r("allDebt") === null && r("mostDebt") === null) rows.longDebt[i] = 0;
     // Short-term debt alone would badly understate the total, so leave it blank.
     rows.totalDebt[i] = r("longDebt") === null ? null : r("longDebt")! + (r("shortDebt") ?? 0);
     // Debt is part of what a company owes, so a larger figure (often a face value or a credit limit) is wrong.

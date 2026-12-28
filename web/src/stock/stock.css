@@ -2,7 +2,7 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --stk-1: #3987e5; --stk-2: #d95926; } }
 :root[data-theme="dark"] { --stk-1: #3987e5; --stk-2: #d95926; }
 
-.stk-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; align-items: start; } .stk-title > p { grid-column: 1 / -1; }
+.stk-title { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; align-items: center; } .stk-title > p { grid-column: 1 / -1; } .stk-title h1 .star { margin-block: -8px; }
 .stk-button { display: inline-flex; align-items: center; min-height: 38px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); white-space: nowrap; } .stk-button:hover { background: var(--raised); text-decoration: none; }
 .stk-tabs { position: sticky; top: 0; z-index: 10; background: var(--bg); }
 .stk-section { margin-top: 36px; } .stk-section > h2 { margin-bottom: 4px; }
@@ -53,11 +53,11 @@ rect.stk-band { fill: var(--brand); opacity: 0.12; } .stk-middle { stroke: var(-
 .stk-funds { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; } .stk-funds a { display: inline-flex; gap: 6px; align-items: center; min-height: 44px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); }
 .stk-text { display: block; width: 100%; max-width: 80ch; margin: 8px 0 4px; font-size: 16px; resize: vertical; }
 
-.stk-tab .segments button { flex: none; white-space: nowrap; }
+.stk-tab .segments button { flex: none; white-space: nowrap; } .stk-section > .segments { width: fit-content; }
 @media (max-width: 760px) {
   .stk-tab .segments button, .stk-tab .controls > button, .stk-section > button { min-height: 44px; }
   .stk-row { grid-template-columns: 1fr auto; padding: 6px 0 2px; } .stk-cells { grid-column: 1 / -1; grid-row: 2; } .stk-read { text-align: right; font-size: 0.875rem; } .stk-years { padding-top: 0; }
-  .stk-table th, .stk-table td { padding-left: 10px; } .stk-peers tbody th small { max-width: 110px; } .stk-button { min-height: 44px; } .stk-areas .card { padding: 14px; }
+  .stk-table th, .stk-table td { padding-left: 10px; } .stk-two .stk-table tbody th { white-space: normal; } .stk-peers tbody th small { max-width: 110px; } .stk-button { min-height: 44px; } .stk-areas .card { padding: 14px; }
 }
 /* Collapsed borders scroll away from a frozen column, so draw its edge as a shadow. */
 .statement tr > th:first-child, .stk-peers tr > th:first-child { box-shadow: 1px 0 var(--line); }

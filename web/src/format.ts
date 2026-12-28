@@ -7,7 +7,19 @@ export function short(v: Value | undefined, prefix = "", digits = 2): string {
   const [n, unit] = a >= 1e12 ? [a / 1e12, "T"] : a >= 1e9 ? [a / 1e9, "B"] : a >= 1e6 ? [a / 1e6, "M"] : a >= 1e3 ? [a / 1e3, "K"] : [a, ""];
   return `${sign}${prefix}${n.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: unit ? digits : 0 })}${unit}`;
 }
-export const fixed = (v: Value | undefined, digits = 2) => (v == null || !Number.isFinite(v) ? NONE : v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }));
-export const percent = (v: Value | undefined, digits = 2, plus = false) => (v == null || !Number.isFinite(v) ? NONE : `${plus && v > 0 ? "+" : ""}${fixed(v * 100, digits)}%`);
+/** Rounded to nothing: "-0.00" or "+0.0%" would look like a mistake. */
+const nil = (text: string) => !/[1-9]/.test(text);
+export const fixed = (v: Value | undefined, digits = 2) => {
+  if (v == null || !Number.isFinite(v)) return NONE;
+  const text = v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return nil(text) ? text.replace("-", "") : text;
+};
+export const percent = (v: Value | undefined, digits = 2, plus = false) => {
+  if (v == null || !Number.isFinite(v)) return NONE;
+  const text = fixed(v * 100, digits);
+  return `${plus && v > 0 && !nil(text) ? "+" : ""}${text}%`;
+};
+/** A share of a whole. A small one says so instead of "0.0%", which reads as none. */
+export const portion = (v: Value | undefined) => (v != null && v > 0 && v < 0.0005 ? "<0.1%" : percent(v, 1));
 export const date = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 export const growth = (now: Value | undefined, before: Value | undefined): Value => (now == null || before == null || before <= 0 ? null : now / before - 1);

@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { Company, Maybe } from "../../../shared/types.ts";
 import type { FilingRow } from "../../../worker/sec.ts";
 import { useJson } from "../data.ts";
 import { date } from "../format.ts";
+import { useKept } from "../nav.tsx";
 import { Empty, Failed, Loading } from "../ui.tsx";
 import { More, safeUrl, Unavailable } from "./live.tsx";
+import { useParam } from "./shared.tsx";
 
 const base = (form: string) => form.replace(/\/A$/, "");
 const GROUPS: [string, string, (f: string) => boolean][] = [
@@ -23,7 +25,7 @@ const ABOUT: Record<string, string> = {
 
 export default function Filings({ company }: { company: Company; price?: number }) {
   const { data, error, retry } = useJson<FilingRow[] | Maybe<never>>(`/api/filings/${company.symbol}?cik=${company.cik}`);
-  const [group, setGroup] = useState("main"), [max, setMax] = useState(50);
+  const [group, setGroup] = useParam<string>("kind", ["main", "annual", "quarterly", "news", "proxy", "insider", "other", "all"], "main"), [max, setMax] = useKept("shown", 50);
   const rows = useMemo(() => (Array.isArray(data) ? data.map((f) => ({ ...f, group: groupOf(f.form) })) : []), [data]);
   if (error) return <Failed error={error} retry={retry} />;
   if (!data) return <Loading what="Loading filings from the SEC…" />;

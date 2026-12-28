@@ -90,7 +90,9 @@ export const FLOWS: Record<string, Item> = {
 };
 
 export const BALANCES: Record<string, Item> = {
-  cash: { tags: ["CashAndCashEquivalentsAtCarryingValue", "Cash", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "CashAndDueFromBanks", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations"] },
+  cash: { tags: ["CashAndCashEquivalentsAtCarryingValue", "Cash", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations"],
+    // Banks before 2018: what they hold themselves, and what lies with the central bank.
+    sum: [["CashAndDueFromBanks"], ["InterestBearingDepositsInBanks", "InterestBearingDepositsInFederalReserveAndOtherBanks"]], any: [["CashAndDueFromBanks"]] },
   shortInvestments: { tags: ["ShortTermInvestments", "MarketableSecuritiesCurrent", "DebtSecuritiesCurrent", "AvailableForSaleSecuritiesDebtSecuritiesCurrent", "AvailableForSaleSecuritiesCurrent", "OtherShortTermInvestments"] },
   receivables: { tags: ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent", "AccountsAndOtherReceivablesNetCurrent", "AccountsNotesAndLoansReceivableNetCurrent"] },
   inventory: { tags: ["InventoryNet", "InventoryFinishedGoodsNetOfReserves", "RetailRelatedInventoryMerchandise"] },

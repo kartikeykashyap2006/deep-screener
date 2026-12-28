@@ -23,13 +23,15 @@ async function load<T>(url: string): Promise<T> {
 
 /** Loads JSON and keeps showing the previous answer while a new one is on its way. */
 export function useJson<T>(url: string | null, maxAge = 300_000) {
-  const [state, set] = useState<{ url: string | null; data?: T; error?: string }>({ url: null });
+  const fresh = () => { const hit = url ? saved.get(url) : undefined; return hit && Date.now() - hit.at < maxAge ? hit : undefined; };
+  // Something already loaded shows at once, so going back doesn't flash an empty page.
+  const [state, set] = useState<{ url: string | null; data?: T; error?: string }>(() => { const hit = fresh(); return hit ? { url, data: hit.data as T } : { url: null }; });
   const [tries, setTries] = useState(0);
   useEffect(() => {
     if (!url) return;
     let live = true;
-    const hit = saved.get(url);
-    if (hit && Date.now() - hit.at < maxAge) { set({ url, data: hit.data as T }); return; }
+    const hit = fresh();
+    if (hit) { set((s) => (s.url === url && s.data === hit.data ? s : { url, data: hit.data as T })); return; }
     getJson<T>(url).then(
       (data) => { saved.set(url, { at: Date.now(), data }); if (live) set({ url, data }); },
       (e: Error) => { if (live) set({ url, error: e.message }); },

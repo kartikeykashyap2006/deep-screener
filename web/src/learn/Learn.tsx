@@ -53,7 +53,7 @@ export default function Learn() {
           <li><b>Compare like with like.</b> A supermarket with a 3% margin can be doing well, while a software company with 3% may be struggling. Filter by sector or industry first.</li>
           <li><b>A low price can have a reason.</b> A low P/E sometimes means people expect profits to fall.</li>
           <li><b>Check what's missing.</b> Banks don't report a gross margin, and companies with a loss have no P/E. A filter on such a number leaves them out.</li>
-          <li><b>Press <kbd>/</kbd> anywhere</b> to search for a company, fund, screen or the meaning of a number.</li>
+          <li className="with-mouse"><b>Press <kbd>/</kbd> anywhere</b> to search for a company, fund, screen or the meaning of a number.</li>
         </ul>
       </section>
 

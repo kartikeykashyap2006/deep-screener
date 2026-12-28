@@ -1,10 +1,11 @@
 // Leaders and directors who bought their own company's shares, across all companies.
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { InsiderBuying as Data } from "../../../shared/types.ts";
 import { useJson } from "../data.ts";
 import { date, fixed, short } from "../format.ts";
-import { Link } from "../nav.tsx";
+import { Link, useKept } from "../nav.tsx";
 import { useScreener, valueOf } from "../screenerData.ts";
+import { useParam } from "../stock/shared.tsx";
 import { Failed, Loading, Segments, Star } from "../ui.tsx";
 import { Views } from "./Investors.tsx";
 import "../stock/live.css";
@@ -18,7 +19,8 @@ const STEP = 40;
 
 export default function InsiderBuying() {
   const { data, error, retry } = useJson<Data>("/data/insider-buying.json", 3600_000), { data: table } = useScreener();
-  const [sort, setSort] = useState<Sort>("many"), [far, setFar] = useState(false), [small, setSmall] = useState(false), [max, setMax] = useState(STEP);
+  const [sort, setSort] = useParam<Sort>("sort", ["many", "value", "new"], "many"), [max, setMax] = useKept("shown", STEP);
+  const [owners, setOwners] = useParam("owners", ["no", "yes"], "no"), [tiny, setTiny] = useParam("small", ["no", "yes"], "no"), far = owners === "yes", small = tiny === "yes";
   document.title = "Insider buying · Deep Screener";
   const groups = useMemo(() => {
     const caps = new Map((table?.symbol ?? []).map((s, i) => [s, valueOf(table!, "marketCap", i)])), by = new Map<string, Deal[]>();
@@ -34,8 +36,8 @@ export default function InsiderBuying() {
       <p className="dim inv-line">Leaders and directors who bought their own company's shares on the open market in the three months to {date(data.asOf)}.</p>
       <Views at="insider-buying" />
       <div className="controls"><Segments label="Order" options={[["many", "Most people"], ["value", "Most money"], ["new", "Newest"]] as const} value={sort} onChange={(s) => { setSort(s); setMax(STEP); }} />
-        <label className="check"><input type="checkbox" checked={far} onChange={(e) => setFar(e.target.checked)} /> Include funds and other large owners</label>
-        <label className="check"><input type="checkbox" checked={small} onChange={(e) => setSmall(e.target.checked)} /> Include companies under $300M</label></div>
+        <label className="check"><input type="checkbox" checked={far} onChange={(e) => setOwners(e.target.checked ? "yes" : "no")} /> Include funds and other large owners</label>
+        <label className="check"><input type="checkbox" checked={small} onChange={(e) => setTiny(e.target.checked ? "yes" : "no")} /> Include companies under $300M</label></div>
       <p className="dim small" role="status">{groups.length.toLocaleString("en-US")} companies</p>
       <ul className="inv-buys">{groups.slice(0, max).map((g) => (
         <li key={g.symbol}>

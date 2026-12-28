@@ -4,6 +4,7 @@ import { Picker, useCatalog } from "../compare/Picker.tsx";
 import { compare } from "../compare.ts";
 import { useJson } from "../data.ts";
 import { fixed, percent, short } from "../format.ts";
+import { useParam } from "../stock/shared.tsx";
 import { Segments } from "../ui.tsx";
 import { useWidth } from "../useWidth.ts";
 import { alignTo, bundle, commonStart, dateLabel, rebase, rsi, sma } from "./math.ts";
@@ -28,7 +29,7 @@ const chartUrl = (symbol: string, range: Range, minute: number) => `/api/chart/$
 const EMPTY: never[] = [];
 
 export function StockChart({ symbol, name }: { symbol: string; name?: string }) {
-  const [range, setRange] = useState<Range>("1Y"), [options, setOptions] = useState(remembered), [others, setOthers] = useState<string[]>([]);
+  const [range, setRange] = useParam<Range>("range", RANGES, "1Y"), [options, setOptions] = useState(remembered), [others, setOthers] = useState<string[]>([]);
   const [menu, setMenu] = useState(false), [full, setFull] = useState(false), [box, width] = useWidth<HTMLDivElement>();
   const change = (part: Partial<Options>) => setOptions((o) => { const next = { ...o, ...part }; try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* private browsing */ } return next; });
   // Moves on each minute so the one-day chart keeps up with trading.
@@ -86,7 +87,7 @@ export function StockChart({ symbol, name }: { symbol: string; name?: string }) 
     return { lines, panels, notes, marks };
   }, [view, past.data, past.loading, options, paid, symbol, range]);
 
-  const label = useMemo(() => dateLabel(shown), [shown]);
+  const days = view ? (view.t.at(-1)! - view.t[0]) / 86400 : Infinity, label = useMemo(() => dateLabel(shown, days), [shown, days]);
   const axis = useMemo(() => (i: number) => (view ? label(view.t[i]) : ""), [view, label]);
   const swing = useMemo(() => (view?.versus ? (v: number) => percent(v, 0, true) : undefined), [view?.versus]);
 
@@ -114,8 +115,12 @@ export function StockChart({ symbol, name }: { symbol: string; name?: string }) 
     </>;
   };
 
-  const catalog = useCatalog(), dialog = useRef<HTMLDialogElement>(null), tools = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (full && dialog.current && !dialog.current.open) dialog.current.showModal(); }, [full]);
+  const catalog = useCatalog(), dialog = useRef<HTMLDialogElement>(null), wasFull = useRef(false), tools = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (full && dialog.current && !dialog.current.open) dialog.current.showModal();
+    if (!full && wasFull.current) tools.current?.querySelector<HTMLElement>(":scope > button:last-of-type")?.focus({ preventScroll: true });
+    wasFull.current = full;
+  }, [full]);
   useEffect(() => {
     if (!menu) return;
     const away = (e: Event) => { if (!tools.current?.contains(e.target as Node)) setMenu(false); };

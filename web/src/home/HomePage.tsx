@@ -43,14 +43,14 @@ export default function HomePage() {
           {watched.length > 0 ? <Watched symbols={watched} data={data} /> : <Part title="My watchlist"><p className="dim">Use the star next to a company's name and its price shows up here.</p></Part>}
           {user.screens.length > 0 && (
             <Part title="My screens" more={["/screener", "Open the screener"]}>
-              <ul className="home-list">{[...user.screens].sort((a, b) => b.createdAt - a.createdAt).slice(0, 6).map((s) => <li key={s.id}><Link className="home-row" to={screenUrl(s)}><span className="home-who">{s.name}</span><Count data={data} filters={s.filters} histories={histories} failed={failed} /></Link></li>)}</ul>
+              <ul className="home-list">{[...user.screens].sort((a, b) => b.createdAt - a.createdAt).slice(0, 6).map((s) => <li key={s.id}><Link className="home-row" to={screenUrl(s)}><span className="home-who">{s.name}</span><Count data={data} filters={s.filters} histories={histories} failed={failed} lost={!!error} /></Link></li>)}</ul>
             </Part>
           )}
         </div>
       )}
       <Part title="Ready-made screens" more={["/screener", "See all"]} note="Starting points for research, not recommendations.">
         <div className="home-cards">
-          {ready.map((s) => <Link key={s.id} className="card home-screen" to={screenUrl(s)}><b>{s.name}</b><span className="dim small">{s.line}</span><Count data={data} filters={s.filters} histories={histories} failed={failed} /></Link>)}
+          {ready.map((s) => <Link key={s.id} className="card home-screen" to={screenUrl(s)}><b>{s.name}</b><span className="dim small">{s.line}</span><Count data={data} filters={s.filters} histories={histories} failed={failed} lost={!!error} /></Link>)}
         </div>
       </Part>
       {error && !data && <p className="notice" role="alert">The company table didn't load, so some parts of this page are missing. <button type="button" onClick={retry}>Try again</button></p>}
@@ -61,8 +61,9 @@ export default function HomePage() {
   );
 }
 
-function Count({ data, filters, histories, failed }: { data?: ScreenerData; filters: Parameters<typeof runScreen>[1]; histories: Histories; failed: string[] }) {
+function Count({ data, filters, histories, failed, lost }: { data?: ScreenerData; filters: Parameters<typeof runScreen>[1]; histories: Histories; failed: string[]; lost: boolean }) {
   const result = useMemo(() => (data ? runScreen(data, filters, histories) : null), [data, filters, histories]);
+  if (!result && lost) return null;
   if (!result || result.waiting.length) return <span className="home-count dim">{result?.waiting.some((id) => failed.includes(id)) ? "Open to see matches" : "Counting…"}</span>;
   return <span className="home-count">{result.rows.length.toLocaleString("en-US")} {result.rows.length === 1 ? "company" : "companies"}</span>;
 }

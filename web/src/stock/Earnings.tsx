@@ -91,7 +91,7 @@ export default function Earnings({ company }: { company: Company; price?: number
   const waiting = filed.loading || prices.loading;
   return (
     <div className="lv">
-      {earnings.loading || (filed.loading && !filings) ? <Loading /> : <Next company={company} reports={reports} filings={filings} />}
+      {earnings.loading || (filed.loading && !filings) ? <Loading /> : filed.error && !reports ? <section><h2>Next results</h2><Failed error={filed.error} retry={filed.retry} /></section> : <Next company={company} reports={reports} filings={filings} />}
       <section>
         <div className="controls"><h2>Against the same quarter a year before</h2><Segments label="Figure" options={[["revenue", "Revenue"], ["epsDiluted", "Earnings per share"]] as const} value={metric} onChange={setMetric} /></div>
         {last.some((r) => now(r) !== null) ? <PairBars title={eps ? "Earnings per share by quarter" : "Revenue by quarter"} labels={last.map((r) => r.label)} axis={last.map((r) => r.label.replace(" 20", " '"))}

@@ -68,11 +68,17 @@ export function spread(at: number[], gap: number, top: number, bottom: number): 
   return out;
 }
 
-/** Writes a time the way a range needs it: short for the axis, full for the readout. Always New York time. */
-export function dateLabel(range: Range) {
+/**
+ * Writes a time the way a range needs it: short for the axis, full for the readout. Always New York time.
+ * `days` is how long the prices really run: a company listed last month would get the same month under every mark.
+ */
+export function dateLabel(range: Range, days = Infinity) {
   const intraday = range === "1D" || range === "5D";
   const format = (o: Intl.DateTimeFormatOptions) => { const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", ...o }); return (t: number) => f.format(t * 1000); };
   const full = format({ month: "short", year: "numeric", ...(range !== "MAX" && { day: "numeric" }), ...(intraday && { hour: "numeric", minute: "2-digit" }) });
-  const brief = format(range === "1D" ? { hour: "numeric", minute: "2-digit" } : range === "MAX" ? { year: "numeric" } : range === "5Y" || range === "1Y" ? { month: "short", year: "2-digit" } : { month: "short", day: "numeric" });
-  return (t: number, long = false) => (long ? full(t) : brief(t));
+  if (range === "1D") { const time = format({ hour: "numeric", minute: "2-digit" }); return (t: number, long = false) => (long ? full(t) : time(t)); }
+  const months = range === "1Y" || range === "5Y" || range === "MAX", years = range === "MAX" && days > 2 * 366;
+  const brief = format(years ? { year: "numeric" } : months && days > 150 ? { month: "short", year: "2-digit" } : { month: "short", day: "numeric" });
+  // "Jan 26" could be a day, so a year gets an apostrophe.
+  return (t: number, long = false) => (long ? full(t) : months && !years && days > 150 ? brief(t).replace(" ", " '") : brief(t));
 }

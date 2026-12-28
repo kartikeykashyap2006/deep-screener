@@ -1,9 +1,9 @@
 // Every US-listed ETF we have, to search, narrow down and sort. The choices live in the address.
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef } from "react";
 import type { EtfEntry } from "../../../shared/types.ts";
 import { useJson } from "../data.ts";
 import { percent, short } from "../format.ts";
-import { Link, replace, useUrl } from "../nav.tsx";
+import { Link, replace, useKept, useUrl } from "../nav.tsx";
 import { Change, downloadCsv, Empty, Failed, Loading, Star } from "../ui.tsx";
 import { ABOUT, GROUPS, MIN_ASSETS, MIN_RETURN, MIN_YIELD, pick, readView, SORTS, START, viewUrl, type SortId, type View } from "./filter.ts";
 import "./etf.css";
@@ -25,8 +25,8 @@ function Choice({ label, value, any, options, onChange }: { label: string; value
 export default function EtfList() {
   const { data, error, retry } = useJson<Entry[]>("/data/etfs.json", 3600_000), { query } = useUrl();
   const view = readView(query), set = (part: Partial<View>) => replace(viewUrl({ ...view, ...part })), key = viewUrl(view);
-  const [limit, setLimit] = useState(STEP), late = useDeferredValue(key);
-  useEffect(() => setLimit(STEP), [key]);
+  const [limit, setLimit] = useKept("shown", STEP), late = useDeferredValue(key), was = useRef(key);
+  useEffect(() => { if (was.current !== key) { was.current = key; setLimit(STEP); } }, [key]);
   useEffect(() => { document.title = "ETFs · Deep Screener"; }, []);
   const found = useMemo(() => (data ? pick(data, readView(new URLSearchParams(late.split("?")[1]))) : []), [data, late]);
   const issuers = useMemo(() => {

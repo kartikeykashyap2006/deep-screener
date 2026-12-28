@@ -91,6 +91,9 @@ export function App() {
   const { data: companies, error, retry } = useJson<IndexEntry[]>("/data/index.json");
   const [, page, symbol, tab] = path.split("/");
   const at = `/${page === "stock" ? "" : page === "etf" ? "etfs" : page === "insider-buying" ? "investors" : page}`;
+  // A page with a better title, such as a company's name, sets it after this.
+  const titled = useRef("");
+  if (titled.current !== path) { titled.current = path; const name = PAGES.find(([to]) => to === at)?.[1]; document.title = name && page ? `${name} · Deep Screener` : "Deep Screener"; }
   const body = () => {
     switch (page) {
       case "": return <Home />;

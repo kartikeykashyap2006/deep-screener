@@ -15,7 +15,7 @@ function load(symbol: string, range: Range, fresh: boolean): Promise<Chart> {
 /** Price history for several tickers over one range. Each arrives on its own, and `failed` lists the ones that didn't. */
 export function useCharts(symbols: string[], range: Range, tick = 0) {
   const [state, set] = useState<{ range: Range; charts: Record<string, Chart>; failed: string[] }>({ range, charts: {}, failed: [] });
-  const key = symbols.join(), before = useRef(tick);
+  const key = symbols.join(), before = useRef(tick), [tries, setTries] = useState(0);
   useEffect(() => {
     let live = true;
     const fresh = before.current !== tick && range === "1D";
@@ -26,8 +26,8 @@ export function useCharts(symbols: string[], range: Range, tick = 0) {
       () => { if (live) set((s) => ({ ...s, failed: [...s.failed, symbol] })); },
     );
     return () => { live = false; };
-  }, [key, range, range === "1D" ? tick : 0]);
-  return state;
+  }, [key, range, range === "1D" ? tick : 0, tries]);
+  return { ...state, retry: () => setTries((n) => n + 1) };
 }
 
 /** Gives each ticker a colour number from 1 up and keeps it while the ticker stays, so removing one never repaints the rest. */

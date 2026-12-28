@@ -75,7 +75,7 @@ async function loadForeign(): Promise<BuildForeign | null> {
  * Lines filed under a label that means something else: the profit of the divisions, before shared costs and
  * write-downs, as operating income; and spending with whole companies bought in it (Matador).
  */
-const MISLABELLED: Record<string, string> = { NGVT: "OperatingIncomeLoss", DXC: "OperatingIncomeLoss", REG: "OperatingIncomeLoss", SLB: "OperatingIncomeLoss", MTDR: "PaymentsToAcquireProductiveAssets" };
+const MISLABELLED: Record<string, string> = { NGVT: "OperatingIncomeLoss", DXC: "OperatingIncomeLoss", REG: "OperatingIncomeLoss", AHR: "OperatingIncomeLoss", HIW: "OperatingIncomeLoss", CUZ: "OperatingIncomeLoss", SLG: "OperatingIncomeLoss", BFS: "OperatingIncomeLoss", LTC: "OperatingIncomeLoss", SLB: "OperatingIncomeLoss", MTDR: "PaymentsToAcquireProductiveAssets" };
 const SPECIAL_VOTES = new Set(["RACE", "ONON", "KLAR"]);
 
 export async function buildCompany(c: Listed, market: Bar[] | null, today: string): Promise<Result> {
@@ -124,6 +124,9 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   let built: Built | null = null;
   const home = () => {
     if (facts["us-gaap"] && MISLABELLED[c.symbol]) delete facts["us-gaap"][MISLABELLED[c.symbol]];
+    // Its quarterly reports give the total as "Revenues" and a part under the label the yearly report uses for the total.
+    const part = c.symbol === "MSGE" ? facts["us-gaap"]?.RevenueFromContractWithCustomerExcludingAssessedTax?.units : undefined;
+    if (part) part.USD = part.USD.filter((f) => f.form.startsWith("10-K") || !facts["us-gaap"]!.Revenues?.units.USD?.some((o) => o.accn === f.accn && o.start === f.start && o.end === f.end));
     const s = facts["us-gaap"] && buildStatements(facts["us-gaap"], splits, bank, hedges, !c.sic || c.sic.startsWith("6"));
     // Reports in another currency give rows with nothing in them.
     if (!s || !s.annual.labels.length || !["netIncome", "totalAssets", "revenue"].some((k) => s.ttm.rows[k][0] !== null || s.annual.rows[k].some((v) => v !== null))) return null;

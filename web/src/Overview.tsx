@@ -53,7 +53,7 @@ export function Overview({ company, price }: { company: Company; price?: number 
       ["Revenue (TTM)", helpFor("revenue"), <>{short(t("revenue"), "$")}{change("revenue")}</>],
       ["Net income (TTM)", helpFor("netIncome"), <>{short(t("netIncome"), "$")}{change("netIncome")}</>],
       ["EPS (TTM)", "Earnings per share: a year of profit divided by the number of shares.", <>{fixed(now.eps)}{now.eps !== null && change("epsDiluted")}</>],
-      ["Free cash flow (TTM)", helpFor("freeCashFlow"), short(t("freeCashFlow"), "$")],
+      ["Free cash flow (TTM)", helpFor("freeCashFlow"), <>{short(t("freeCashFlow"), "$")}{change("freeCashFlow")}</>],
     ] satisfies Row[]),
     ["P/E ratio", helpFor("pe"), now.pe === null && loss ? "Loss-making" : fixed(now.pe), times("pe")],
     ["Price / sales", helpFor("ps"), fixed(now.ps), times("ps")],

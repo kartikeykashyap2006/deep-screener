@@ -4,14 +4,14 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 export function Dialog({ title, onClose, children, foot, wide, onBack }: { title: ReactNode; onClose: () => void; children: ReactNode; foot?: ReactNode; wide?: boolean; onBack?: () => void }) {
   const box = useRef<HTMLDialogElement>(null), id = useId();
   useEffect(() => {
-    const d = box.current!;
+    const d = box.current!, from = document.activeElement as HTMLElement | null;
     if (!d.open) d.showModal();
     // The browser would pick the close button.
     (d.querySelector<HTMLElement>("[data-focus]") ?? d).focus();
     // The page behind shouldn't scroll.
     const was = document.documentElement.style.overflow;
     document.documentElement.style.overflow = "hidden";
-    return () => { document.documentElement.style.overflow = was; d.close(); };
+    return () => { document.documentElement.style.overflow = was; d.close(); if (from?.isConnected) from.focus({ preventScroll: true }); };
   }, []);
   return (
     <dialog ref={box} className={wide ? "scr-dialog scr-wide" : "scr-dialog"} aria-labelledby={id} tabIndex={-1} onCancel={(e) => { e.preventDefault(); onClose(); }} onPointerDown={(e) => { if (e.target === box.current) onClose(); }}>

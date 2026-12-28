@@ -232,7 +232,7 @@ export function computeMetrics(x: Input): Output {
   const latest = [x.annual.ends.at(-1), x.quarterly.ends.at(-1), x.ttm.ends[0]].filter(Boolean).sort().at(-1) ?? "";
   v.yearsOfData = x.annual.ends.length;
   // No statements at all: the exchange's share count still gives the size.
-  if (!latest && known(price) && known(x.shares) && known(adr) && adr > 0) v.marketCap = price * x.shares / adr;
+  if (!latest && known(price) && known(x.shares) && known(adr) && adr > 0) { v.sharesOutstanding = x.shares / adr; v.marketCap = price * v.sharesOutstanding; }
   if (!latest || days(latest, x.today) > 548) { notes.push("stale statements"); return { values: v, series, notes }; }
 
   const t = (k: string): Value => x.ttm.rows[k]?.[0] ?? null;
@@ -325,7 +325,7 @@ export function computeMetrics(x: Input): Output {
   for (const k of ["revenue", "operatingIncome", "netIncome", "freeCashFlow", "totalAssets", "equity"]) v[k] = usd(t(k));
   const ebitda = t("ebitda") ?? (financial ? null : add(ebitNow, t("depreciation")));
   v.ebitda = usd(ebitda);
-  v.cashAndInvestments = usd(cash); v.totalDebt = usd(debt); v.sharesOutstanding = x.shares;
+  v.cashAndInvestments = usd(cash); v.totalDebt = usd(debt); v.sharesOutstanding = known(x.shares) && known(adr) && adr > 0 ? x.shares / adr : x.shares; // counted in US shares, like the price
   v.netCash = known(cash) && known(debt) && !x.isBank ? usd(cash - debt) : null;
 
   // ---- Valuation

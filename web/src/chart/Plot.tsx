@@ -59,8 +59,8 @@ export function Plot(props: Props) {
     });
     const slot = w / Math.max(1, count);
     // A few points (years) are labelled at even steps back from the newest; many are labelled at even distances.
-    const few = count <= 60 && !band, every = Math.max(1, Math.ceil(count / Math.max(1, Math.floor(w / 52)))), labels = Math.max(2, Math.min(6, Math.floor(w / 90)));
-    const labelled = few ? Array.from({ length: count }, (_, i) => i).filter((i) => (count - 1 - i) % every === 0) : Array.from({ length: labels }, (_, i) => Math.round(((i + 0.5) / labels) * (count - 1))).filter((i, k, all) => !k || axis(i) !== axis(all[k - 1]));
+    const few = count <= 60 && !band, room = Math.max(52, axis(count - 1).length * 10), every = Math.max(1, Math.ceil(count / Math.max(1, Math.floor(w / room)))), labels = Math.max(2, Math.min(6, Math.floor(w / 90)));
+    const labelled = (few ? Array.from({ length: count }, (_, i) => i).filter((i) => (count - 1 - i) % every === 0) : Array.from({ length: labels }, (_, i) => Math.round(((i + 0.5) / labels) * (count - 1)))).filter((i, k, all) => !k || axis(i) !== axis(all[k - 1]));
     const ends = named ? lines.map((l) => { const i = l.values.findLastIndex((v) => v !== null); return i < 0 ? null : { line: l, y: y(l.values[i]!) }; }).filter((e) => e !== null) : [];
     const placed = spread(ends.map((e) => e.y), 15, TOP + 4, TOP + main);
     return {

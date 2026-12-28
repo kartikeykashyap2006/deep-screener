@@ -85,6 +85,8 @@ const PICK: Record<string, string[]> = {
   CBRS: ["Cerebras is an artificial intelligence"], BSP: ["We own and operate a diversified portfolio of digital businesses.", "We sell term-based access"], REF: ["Reformation is a premium sustainable womenswear brand"],
   YSWY: ["Yesway is a U.S.-based convenience store operator", "We operate our portfolio primarily under two"], LIME: ["Lime is the largest global shared micromobility business.", "Lime provides convenient"], IMC: ["We are a mineral exploration and development company"], JMKE: [], BBCI: [], AVEX: [], QSPC: [], ANT: ["The Company develops and maintains advanced artificial intelligence"],
 };
+/** Where the money for dividends comes from, or one contract: true, but not what the company does. */
+const DEPENDS = /holding company\b.{0,60}\b(?:depends?|rel(?:y|ies))\b|\bseparate and distinct\b|\bdepends? on (?:the )?(?:cash flows?|dividends)|assuming reinsurer|sole purpose of merging/i;
 /** Sentences of a prospectus that are about the offer, the structure or the dangers. */
 const OFFER = /history of financial losses|sole managing member|holding company|\bVIE\b|highly speculative|third-party suppliers|\bno mines\b|Series B Units|exploratory activities|step-up|operating losses/i;
 /** One or two sentences of the report that say what the company does. */
@@ -93,7 +95,7 @@ export function describe(o: Pick<Opening, "text" | "says"> & { form?: string }, 
   if (offer && PICK[symbol]) return PICK[symbol].flatMap((start) => [...opening, ...o.says.map(tidy)].find((s) => s.startsWith(start)) ?? []).join(" ") || null;
   // Best is a sentence near the top that says what the company is, in words that name a trade.
   const rate = (s: string, place: number) => {
-    if (!self.test(s) || (offer && OFFER.test(s)) || LEANS.test(s) || LEGAL.test(s.replace(/have approximately [\d,]+ employees/, "")) || s.length < 45 || s.length > 420 || !/[.!]$/.test(s) || uneven(s)) return -9;
+    if (!self.test(s) || DEPENDS.test(s) || (offer && OFFER.test(s)) || LEANS.test(s) || LEGAL.test(s.replace(/have approximately [\d,]+ employees/, "")) || s.length < 45 || s.length > 420 || !/[.!]$/.test(s) || uneven(s)) return -9;
     const is = /^.{0,90}?\b(?:is|are) (?:a|an|the|one of|among|engaged|primarily|principally)\b/i.test(s) && !/^(?:We|The Company) (?:is|are) focused/.test(s), trade = Math.min(3, new Set((s.match(TRADE) ?? []).map((w) => w.toLowerCase())).size), top = /\b(?:leading|largest|leaders?|global)\b/i.test(s) ? 1 : 0;
     // "We offer…" is only about the whole company when it comes early.
     return !trade || (!is && place > 12) ? -9 : trade + (is ? 2.5 : 1.2) + top - place * 0.07 - Math.max(0, s.length - 260) / 60;

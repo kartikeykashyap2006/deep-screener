@@ -27,7 +27,7 @@ export type Tally = { hits: number; of: number };
 export const tally = (list: Value[], hit: (v: number) => boolean): Tally => { const known = list.filter((v) => v !== null); return { hits: known.filter(hit).length, of: known.length }; };
 const recent = (t: Table, key: string, years = 10) => t.ends.map((_, i) => cellOf(t, key, i)).slice(-years);
 const share = (n: Tally, need: number) => (n.of < 5 ? null : n.hits / n.of >= need - 1e-9);
-const counted = (n: Tally) => (n.of < 5 ? `Only ${n.of} ${n.of === 1 ? "year" : "years"} to compare` : `${n.hits} of ${n.of} years`);
+const counted = (n: Tally) => (!n.of ? "No years to compare" : n.of < 5 ? `Only ${n.of} ${n.of === 1 ? "year" : "years"} to compare` : `${n.hits} of ${n.of} years`);
 
 // ---- Piotroski: nine checks on the latest fiscal year against the one before
 export function piotroski(c: Company): Check[] {

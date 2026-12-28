@@ -1,11 +1,12 @@
 // Well-known investors and what they told the SEC they own.
-import { useMemo, useState } from "react";
+import { Fragment, useMemo } from "react";
 import type { Holding13F, IndexEntry, Investor, InvestorEntry, InvestorMove } from "../../../shared/types.ts";
 import { useJson } from "../data.ts";
-import { date, percent, short } from "../format.ts";
-import { Link } from "../nav.tsx";
+import { date, percent, portion, short } from "../format.ts";
+import { Link, useKept } from "../nav.tsx";
 import { Moved } from "../stock/BigOwners.tsx";
 import { Lines } from "../stock/Lines.tsx";
+import { useParam } from "../stock/shared.tsx";
 import { downloadCsv, Failed, Loading, Segments, Term } from "../ui.tsx";
 import "../stock/stock.css";
 import "./investors.css";
@@ -19,7 +20,7 @@ export const Views = ({ at }: { at: "investors" | "insider-buying" }) => (
 );
 
 export default function Investors() {
-  const { data, error, retry } = useJson<InvestorEntry[]>("/data/investors.json", 3600_000), [sort, setSort] = useState<"known" | "value" | "name">("known");
+  const { data, error, retry } = useJson<InvestorEntry[]>("/data/investors.json", 3600_000), [sort, setSort] = useParam("sort", ["known", "value", "name"], "known");
   document.title = "Investors · Deep Screener";
   const list = useMemo(() => (sort === "known" ? data ?? [] : [...(data ?? [])].sort((a, b) => (sort === "value" ? b.value - a.value : a.name.localeCompare(b.name)))), [data, sort]);
   if (error) return <Failed error={error} retry={retry} />;
@@ -35,7 +36,7 @@ export default function Investors() {
         <li key={i.id} className="card">
           <h2><Link to={`/investors/${i.id}`}>{i.name}</Link></h2><p className="dim small">{i.line}</p>
           <p><b>{money(i.value)}</b> <span className="dim">in {i.count.toLocaleString("en-US")} {i.count === 1 ? "holding" : "holdings"}</span></p>
-          <p className="small inv-top">{i.top.map((h, n) => <span key={h.symbol}>{n > 0 && ", "}{`${h.symbol}\u00a0${percent(h.weight, 0)}`}</span>)}</p>
+          <p className="small inv-top">{i.top.map((h, n) => <Fragment key={h.symbol}>{n > 0 && " "}<span>{h.symbol} {percent(h.weight, 0)}{n < i.top.length - 1 && ","}</span></Fragment>)}</p>
         </li>
       ))}</ul>
       <p className="dim small inv-foot">{NOTE}</p>
@@ -47,7 +48,7 @@ type Kind = "all" | InvestorMove;
 const pick: Record<Kind, (h: Holding13F) => boolean> = { all: (h) => h.shares > 0, new: (h) => h.shares > 0 && !h.before, more: (h) => h.before > 0 && h.shares > h.before * 1.0005, less: (h) => h.shares > 0 && h.shares < h.before * 0.9995, gone: (h) => !h.shares };
 
 export function InvestorPage({ id, companies }: { id: string; companies?: IndexEntry[] }) {
-  const { data: i, error, retry } = useJson<Investor>(`/data/investors/${id}.json`, 3600_000), [kind, setKind] = useState<Kind>("all"), [max, setMax] = useState(30);
+  const { data: i, error, retry } = useJson<Investor>(`/data/investors/${id}.json`, 3600_000), [kind, setKind] = useParam<Kind>("show", ["all", "new", "more", "less", "gone"], "all"), [max, setMax] = useKept("shown", 30);
   const known = useMemo(() => new Set((companies ?? []).flatMap((c) => [c.symbol, ...c.aliases])), [companies]);
   if (error) return <p className="notice">We don't have this investor. <Link to="/investors">See all investors</Link></p>;
   if (!i) return <Loading what="Loading holdings…" />;
@@ -76,7 +77,7 @@ export function InvestorPage({ id, companies }: { id: string; companies?: IndexE
           <thead><tr><th scope="col">Company or fund</th><th scope="col">{kind === "gone" ? "Value before" : "Share of total"}</th><th scope="col" className="wide">Value</th><th scope="col" className="wide">Shares</th><th scope="col"><Term help="Change in the number of shares since the quarter before.">Quarter</Term></th></tr></thead>
           <tbody>{list.slice(0, max).map((h) => (
             <tr key={h.symbol}><th scope="row">{h.name === h.symbol ? <b>{h.symbol}</b> : <Link to={`/${known.has(h.symbol) ? "stock" : "etf"}/${h.symbol}`}><b>{h.symbol}</b> <span className="dim">{h.name}</span></Link>}{h.shares > 0 && <i aria-hidden="true"><i style={{ width: `${(h.weight / widest) * 100}%` }} /></i>}</th>
-              <td>{h.shares ? percent(h.weight, 1) : money(h.was)}</td><td className="wide">{money(h.value)}</td><td className="wide">{short(h.shares)}</td><td>{i.first ? "–" : h.shares ? <Moved now={h.shares} before={h.before} /> : "Sold out"}</td></tr>
+              <td>{h.shares ? portion(h.weight) : money(h.was)}</td><td className="wide">{money(h.value)}</td><td className="wide">{short(h.shares)}</td><td>{i.first ? "–" : h.shares ? <Moved now={h.shares} before={h.before} /> : "Sold out"}</td></tr>
           ))}</tbody>
         </table>
         {list.length > max && <button type="button" onClick={() => setMax(max + 50)}>Show {Math.min(50, list.length - max)} more</button>}

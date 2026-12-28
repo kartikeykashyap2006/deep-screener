@@ -1,8 +1,8 @@
 // The whole page state lives in the address, so Back, refresh and shared links always show the same thing.
-import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { METRIC, SERIES } from "../../../shared/metrics.ts";
 import type { Filter, Screen } from "../../../shared/types.ts";
-import { replace, useUrl } from "../nav.tsx";
+import { keepPlace, replace, useUrl } from "../nav.tsx";
 import { filterParam, filtersFrom, isText, READY_SCREENS, screenUrl, type ReadyScreen, type Sort, type YearsFilter } from "../screens.ts";
 
 /** Saved screens also remember the open view and whether companies with missing figures were let in. */
@@ -53,7 +53,8 @@ export function stateUrl(s: PageState): string {
 /** Moves to a new address without jumping to the top of the page. */
 export function push(to: string) {
   if (to === location.pathname + location.search) return;
-  history.pushState(null, "", to);
+  keepPlace();
+  history.pushState({ y: Math.round(scrollY) }, "", to);
   dispatchEvent(new PopStateEvent("popstate"));
 }
 export function usePageState() {
@@ -71,23 +72,6 @@ export function usePageState() {
 export const readyById = (id: string): ReadyScreen | undefined => READY_SCREENS.find((s) => s.id === id);
 export const linkTo = (s: SavedScreen | ReadyScreen) => screenUrl({ ...s, view: (s as SavedScreen).view });
 export const sameFilters = (a: Filter[], b: Filter[]) => { const key = (f: Filter[]) => f.map((x) => JSON.stringify(filterParam(x))).sort().join(); return key(a) === key(b); };
-
-/** Remembers how far down the page was, per step of the browser's history, and goes back there. */
-export function useScrollMemory(ready: boolean) {
-  useLayoutEffect(() => {
-    if (!ready) return;
-    const y = history.state?.scrY;
-    if (y > 0) { const frame = requestAnimationFrame(() => scrollTo(0, y)); return () => cancelAnimationFrame(frame); }
-  }, [ready]);
-  useEffect(() => {
-    let timer = 0;
-    const note = () => { if (location.pathname === "/screener") history.replaceState({ ...history.state, scrY: Math.round(scrollY) }, ""); };
-    const later = () => { clearTimeout(timer); timer = window.setTimeout(note, 250); };
-    // Capture runs before a link changes the page.
-    addEventListener("scroll", later, { passive: true }); addEventListener("click", note, true);
-    return () => { clearTimeout(timer); removeEventListener("scroll", later); removeEventListener("click", note, true); };
-  }, []);
-}
 
 export function usePhone() {
   return useSyncExternalStore((f) => { const m = matchMedia("(max-width: 640px)"); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, () => matchMedia("(max-width: 640px)").matches);
