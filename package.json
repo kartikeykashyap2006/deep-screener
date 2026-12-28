@@ -16,6 +16,7 @@
     "data:build": "node pipeline/build.ts",
     "data:foreign": "node --env-file=.env pipeline/foreign.ts --fetch",
     "data:etfs": "node --env-file=.env pipeline/etfs.ts",
+    "data:update": "CHANGED_ONLY=1 npm run data:fetch && npm run data:foreign && npm run data:reports && npm run data:shorts && npm run data:counts && npm run data:owners && npm run data:insiders && npm run data:build && node pipeline/etfs.ts --build",
     "data": "npm run data:fetch && npm run data:foreign && npm run data:reports && npm run data:shorts && npm run data:counts && npm run data:owners && npm run data:insiders && npm run data:build && npm run data:etfs",
     "test": "node --test \"test/*.test.ts\"",
     "build": "tsc --noEmit && mkdir -p dist && rsync -a --delete data/site/ dist/data/ && rm -rf dist/assets && vite build",

@@ -70,6 +70,9 @@ Needs Node 22.19 or newer.
     npm run dev                      # http://localhost:8788
     npm test
 
+Later, `npm run data:update` refreshes the figures. It reads the SEC's list of each day's filings and downloads only the
+companies that reported something, plus the latest prices. Run `npm run data` again now and then for the funds.
+
 ## Put it online
 
 It fits Cloudflare's free plan:

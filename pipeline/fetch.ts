@@ -1,5 +1,7 @@
 // Downloads raw SEC filings data and split and price history for every company on the main US exchanges.
-// Files are cached in data/raw; anything newer than MAX_AGE_HOURS is reused.
+// Files are cached in data/raw; anything newer than MAX_AGE_HOURS is reused. With CHANGED_ONLY=1 a company's reports are
+// only downloaded again when it has filed something since.
+import { filedLately, stillGood } from "./changed.ts";
 import { olderWeeks } from "../shared/older.ts";
 import { existsSync, mkdirSync, statSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -32,8 +34,8 @@ function throttle(perSecond: number) {
 const secTurn = throttle(Number(process.env.SEC_RATE || 7)); // the SEC allows 10 a second
 const yahooTurn = throttle(3);
 
-async function getJson(file: string, url: string, headers: Record<string, string>, turn: () => Promise<void>) {
-  if (existsSync(file) && Date.now() - statSync(file).mtimeMs < MAX_AGE) {
+async function getJson(file: string, url: string, headers: Record<string, string>, turn: () => Promise<void>, good = (saved: number) => Date.now() - saved < MAX_AGE) {
+  if (existsSync(file) && good(statSync(file).mtimeMs)) {
     return JSON.parse(gunzipSync(readFileSync(file)).toString());
   }
   for (let attempt = 1; ; attempt++) {
@@ -78,6 +80,17 @@ async function pool<T>(items: T[], size: number, run: (item: T) => Promise<void>
   }));
 }
 
+const filed = process.env.CHANGED_ONLY ? await filedLately(async (url) => {
+  await secTurn();
+  const res = await fetch(url, { headers: SEC, signal: AbortSignal.timeout(90000) });
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.text();
+}) : null;
+if (filed) console.log(`${filed.size} companies and funds filed something lately`);
+/** For a company's own files: whether the saved copy can stay. */
+const unchanged = (cik: number) => (filed ? (saved: number) => Date.now() - saved < MAX_AGE || stillGood(saved, filed.get(cik)) : undefined);
+const week = filed ? (saved: number) => Date.now() - saved < 7 * 864e5 : undefined;
+
 type Row = { cik: number; name: string; symbol: string; exchange: string; aliases: string[] };
 const list = await getJson(`${RAW}/tickers.json.gz`, "https://www.sec.gov/files/company_tickers_exchange.json", SEC, secTurn);
 const byCik = new Map<number, Row>();
@@ -95,7 +108,7 @@ for (const [cik, row] of byCik) {
 }
 
 const id = (cik: number) => String(cik).padStart(10, "0");
-const getSubmissions = (cik: number) => getJson(`${RAW}/submissions/${cik}.json.gz`, `https://data.sec.gov/submissions/CIK${id(cik)}.json`, SEC, secTurn);
+const getSubmissions = (cik: number) => getJson(`${RAW}/submissions/${cik}.json.gz`, `https://data.sec.gov/submissions/CIK${id(cik)}.json`, SEC, secTurn, unchanged(cik));
 /** A company that moved to a new legal entity carries on with the reports of the old one. */
 async function submissionsOf(cik: number) {
   const s = await getSubmissions(cik), since = new Date(Date.now() - 3 * 365 * 864e5).toISOString().slice(0, 10);
@@ -120,7 +133,7 @@ console.log(`${chosen.length} companies chosen`);
 const failed: string[] = [];
 let done = 0;
 const factsFile = (cik: number) => `${RAW}/facts/${cik}.json.gz`;
-const getFacts = (cik: number) => getJson(factsFile(cik), `https://data.sec.gov/api/xbrl/companyfacts/CIK${id(cik)}.json`, SEC, secTurn);
+const getFacts = (cik: number) => getJson(factsFile(cik), `https://data.sec.gov/api/xbrl/companyfacts/CIK${id(cik)}.json`, SEC, secTurn, unchanged(cik));
 
 const reportGet = {
   text: getText,
@@ -149,7 +162,7 @@ await Promise.all([
       let priced = 0;
       await pool(chosen, 4, async ({ symbol }) => {
         try {
-          const get = (to: string, q: string) => getJson(`${RAW}/${to}/${symbol}.json.gz`, `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?${q}`, { "User-Agent": "Mozilla/5.0" }, yahooTurn);
+          const get = (to: string, q: string) => getJson(`${RAW}/${to}/${symbol}.json.gz`, `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?${q}`, { "User-Agent": "Mozilla/5.0" }, yahooTurn, to === "daily" ? undefined : week);
           const r = (await get(folder, query))?.chart?.result?.[0], older = folder === "monthly" && r ? olderWeeks(r) : null;
           if (older) await get("older", older);
         } catch (e) { failed.push(`${symbol} ${folder}: ${(e as Error).message}`); }
