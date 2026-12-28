@@ -78,7 +78,7 @@ export function Overview({ company, price }: { company: Company; price?: number 
     ["Financials up to", "The end of the latest period the company has reported.", company.ttm.ends[0] ? date(company.ttm.ends[0]) : NONE],
   ];
   // A company with a price but no statements shows only what is known.
-  const stats = (all: Row[]) => { const rows = company.bare ? all.filter((r) => r[2] !== NONE) : all; return rows.length ? <dl>{rows.map(([k, help, v, extra]) => <div key={k}><dt><Term help={help}>{k}</Term></dt><dd>{v}</dd>{extra && <dd className="stk-usual">{extra}</dd>}</div>)}</dl> : null; };
+  const stats = (all: Row[]) => { const rows = company.bare ? all.filter((r) => r[2] !== NONE && !/\(TTM\)/.test(r[0])) : all; return rows.length ? <dl>{rows.map(([k, help, v, extra]) => <div key={k}><dt><Term help={help}>{k}</Term></dt><dd>{v}</dd>{extra && <dd className="stk-usual">{extra}</dd>}</div>)}</dl> : null; };
   return (
     <>
       <ForeignNote company={company} />

@@ -83,7 +83,7 @@ const tidy = (s: string) => s.replace(/\s*\[[A-Z\d]{1,2}\]|(?<=\w)[*†]+/g, "")
 const PICK: Record<string, string[]> = {
   SPCX: ["SpaceX designs, manufactures, launches, and operates the world", "We operate the world’s largest and most advanced space-based internet broadband service.", "We operate a highly vertically integrated AI platform spanning"],
   CBRS: ["Cerebras is an artificial intelligence"], BSP: ["We own and operate a diversified portfolio of digital businesses.", "We sell term-based access"], REF: ["Reformation is a premium sustainable womenswear brand"],
-  YSWY: ["Yesway is a U.S.-based convenience store operator", "We operate our portfolio primarily under two"], LIME: ["Lime is the largest global shared micromobility business.", "Lime provides convenient"], IMC: ["We are a mineral exploration and development company"], JMKE: [], BBCI: [], AVEX: [],
+  YSWY: ["Yesway is a U.S.-based convenience store operator", "We operate our portfolio primarily under two"], LIME: ["Lime is the largest global shared micromobility business.", "Lime provides convenient"], IMC: ["We are a mineral exploration and development company"], JMKE: [], BBCI: [], AVEX: [], QSPC: [], ANT: ["The Company develops and maintains advanced artificial intelligence"],
 };
 /** Sentences of a prospectus that are about the offer, the structure or the dangers. */
 const OFFER = /history of financial losses|sole managing member|holding company|\bVIE\b|highly speculative|third-party suppliers|\bno mines\b|Series B Units|exploratory activities|step-up|operating losses/i;

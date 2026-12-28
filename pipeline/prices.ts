@@ -11,9 +11,12 @@ const isoDay = (seconds: number) => new Date(seconds * 1000).toISOString().slice
 // Yahoo lists some spin-offs as odd "splits" such as 1281:1000. Real ones use small numbers,
 // apart from reverse splits such as 1:200.
 export function realSplits(chart: any): Split[] {
+  const latest = chart?.chart?.result?.[0]?.timestamp?.at(-1) ?? 0;
   const events = Object.values(chart?.chart?.result?.[0]?.events?.splits ?? {}) as any[];
   return events.filter((s) => s.numerator > 0 && s.denominator > 0 && s.numerator !== s.denominator
-    && (Math.max(s.numerator, s.denominator) <= 100 || (s.numerator === 1 && Number.isInteger(s.denominator) && s.denominator <= 5000)))
+    && (Math.max(s.numerator, s.denominator) <= 100 || (s.numerator === 1 && Number.isInteger(s.denominator) && s.denominator <= 5000)
+    // "57 for 1000" is a consolidation of 17.5 into one. Older odd ones mix in a business that was spun off, and values near one are only that.
+    || (s.numerator / s.denominator < 0.5 && latest - s.date < 400 * 86400)))
     .map((s) => ({ date: isoDay(s.date), ratio: s.numerator / s.denominator }));
 }
 

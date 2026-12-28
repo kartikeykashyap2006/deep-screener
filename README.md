@@ -30,6 +30,7 @@ Most screeners show what a company looks like today. This one also shows whether
 | Data | Source |
 |---|---|
 | Shares sold short | Financial Industry Regulatory Authority (FINRA) |
+| Share counts, as a cross-check | Nasdaq's public list |
 | Financials, filings, insider trades, fund and investor holdings | US Securities and Exchange Commission (SEC) |
 | Live prices, earnings dates, analyst ratings | Finnhub (free key) |
 | Price history, dividends, backup prices | Yahoo Finance |
@@ -53,6 +54,7 @@ The hard part is the pipeline. Companies label the same figure differently and c
 - reads recent reports directly when the SEC's combined file is missing them, as it is for most foreign half-year reports
 - splits sales by product, business and region from each yearly report, keeping only lines that add up to the total, and follows a line through name changes
 - links companies that changed legal entity to their earlier history
+- checks its share counts against the exchange's list, and uses that one where a merger, an offering or a consolidation came after the latest report
 - takes a year, its quarters and the last 12 months from the same filed line, so that they add up
 - shows the same figure on a company page as in the screener table, checked for all companies
 - handles foreign companies: other accounting rules, other currencies, and US shares that stand for several ordinary ones

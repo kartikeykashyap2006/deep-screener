@@ -611,6 +611,11 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
       if (gap) ttm.rows[name][0] ??= sane(total(q));
     }
   }
+  // Quarters measured on very different share counts can add up to a profit per share in a year of losses.
+  if (!atYearEnd) for (const [shares, eps] of [["sharesBasic", "epsBasic"], ["sharesDiluted", "epsDiluted"]]) {
+    const n = ttm.rows.netIncome?.[0] ?? null, four = quarterly.rows[shares].slice(-4), all4 = total(four), s = all4 !== null && four.length === 4 ? all4 / 4 : ttm.rows[shares]?.[0] ?? null;
+    if (n !== null && n < 0 && (ttm.rows[eps]?.[0] ?? 0) > 0) ttm.rows[eps] = [s ? n / s : null];
+  }
   for (const rows of [annual.rows, quarterly.rows, ttm.rows, before]) derive(rows, isBank, lender || isBank);
 
   // Drop leading periods that hold almost nothing.

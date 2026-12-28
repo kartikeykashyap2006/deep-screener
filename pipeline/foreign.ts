@@ -151,6 +151,9 @@ export const HAND: Record<number, number> = {
   1039765: 1, // ING
   924613: 1, // Nokia
   1806524: 32500, // Lion Group: the cover also tells of the older ratio of one
+  1342338: 2, // Himax: the report also tells of the older ratio of one
+  1383395: 100, // Sequans, since September 2025
+  1659494: 60, // 51Talk: the cover gives no number
   1190723: 2, // Tenaris
   1335730: 0.2, // Mizuho: the cover still says two, from before its ten-for-one share consolidation in 2020
   1061736: 50, // Femsa: 10 units of 5 shares
@@ -199,7 +202,7 @@ const needsText = (c: Cover, symbol: string) => {
   return c.form === "10-K" ? r === null && receipts : r === null || (r === 1 && !receipts);
 };
 
-const coverOf = (cik: number): Cover | null => {
+export const coverOf = (cik: number): Cover | null => {
   const file = `${ADR}/${cik}.json`;
   try { return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null; } catch { return null; }
 };
@@ -354,8 +357,11 @@ export async function buildForeign({ facts: given, company, splits }: { facts: R
 }
 
 /** Ways to read the cover's share counts, likeliest first. Rows can be classes that add up, or a total followed by its classes. */
-function coverCounts(cover: Cover | null): number[] {
+export function coverCounts(cover: Cover | null): number[] {
   if (!cover?.shares.length) return [];
+  // Some list the receipts next to the shares they stand for, which would count those twice.
+  const real = cover.shares.filter((s) => !/deposit[ao]ry/i.test(s.member ?? ""));
+  if (real.length && real.length < cover.shares.length) cover = { ...cover, shares: real };
   const sum = (l: Cover["shares"]) => l.reduce((n, s) => n + s.val, 0);
   const plainRows = cover.shares.filter((s) => !s.member), classes = cover.shares.filter((s) => s.member);
   const all = sum(cover.shares), total = plainRows.length === 1 && classes.length > 1 && Math.abs(sum(classes) / plainRows[0].val - 1) < 0.02 ? plainRows[0].val : all;

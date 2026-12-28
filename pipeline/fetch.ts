@@ -3,7 +3,7 @@
 import { olderWeeks } from "../shared/older.ts";
 import { existsSync, mkdirSync, statSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { formOf, joinFilings } from "./listed.ts";
+import { formOf, isCommodityFund, joinFilings, NO_REPORTS } from "./listed.ts";
 import { hasOwnLabels } from "./ownlabels.ts";
 import { PREDECESSORS } from "./predecessors.ts";
 import { saveReports } from "./reports.ts";
@@ -110,8 +110,8 @@ async function submissionsOf(cik: number) {
 const ranked = [...byCik.values()].slice(0, COUNT * 2);
 const usable = new Map<number, Row & { sic: string; industry: string; form: string }>();
 await pool(ranked, 16, async (row) => {
-  const s = await submissionsOf(row.cik), form = s && formOf(s.filings.recent.form);
-  if (form && s.sic !== "6221") usable.set(row.cik, { ...row, sic: s.sic, industry: s.sicDescription, form });
+  const s = await submissionsOf(row.cik), form = s && (formOf(s.filings.recent.form) ?? (NO_REPORTS.has(row.cik) ? "10-K" : null));
+  if (form && !isCommodityFund(s.sic, row.name ?? s.name)) usable.set(row.cik, { ...row, sic: s.sic, industry: s.sicDescription, form });
 });
 const chosen = ranked.filter((r) => usable.has(r.cik)).slice(0, COUNT).map((r) => usable.get(r.cik)!);
 writeFileSync(`${RAW}/universe.json`, JSON.stringify(chosen, null, 1));

@@ -231,6 +231,8 @@ export function computeMetrics(x: Input): Output {
   const years = (k: string): Value[] => at.map((i) => (i === null ? null : x.annual.rows[k]?.[i] ?? null));
   const latest = [x.annual.ends.at(-1), x.quarterly.ends.at(-1), x.ttm.ends[0]].filter(Boolean).sort().at(-1) ?? "";
   v.yearsOfData = x.annual.ends.length;
+  // No statements at all: the exchange's share count still gives the size.
+  if (!latest && known(price) && known(x.shares) && known(adr) && adr > 0) v.marketCap = price * x.shares / adr;
   if (!latest || days(latest, x.today) > 548) { notes.push("stale statements"); return { values: v, series, notes }; }
 
   const t = (k: string): Value => x.ttm.rows[k]?.[0] ?? null;

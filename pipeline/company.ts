@@ -18,6 +18,7 @@ import { dealsOf, insiderSummary, pricesThen, valued } from "./insiders.ts";
 import { ownersFor, ownerValues } from "./owners.ts";
 import { nextResults } from "./results.ts";
 import { shortsOf, shortValues } from "./shorts.ts";
+import { issuedSince, listedCount, settle } from "./counts.ts";
 import { buildStatements, countedOn, currentShares, type Facts, type Split } from "./statements.ts";
 
 export const RAW = "data/raw";
@@ -69,6 +70,9 @@ async function loadForeign(): Promise<BuildForeign | null> {
   return foreign!;
 }
 
+/** Their extra voting shares have no or little claim on the business, and the exchange counts them in full. */
+const SPECIAL_VOTES = new Set(["RACE", "ONON", "KLAR"]);
+
 export async function buildCompany(c: Listed, market: Bar[] | null, today: string): Promise<Result> {
   const file = `${RAW}/facts/${c.cik}.json.gz`;
   const facts: Record<string, Facts> = existsSync(file) ? readGz(file).facts ?? {} : {};
@@ -79,7 +83,7 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   const submissionFile = `${RAW}/submissions/${c.cik}.json.gz`, submission = existsSync(submissionFile) ? readGz(submissionFile) : null;
   const form = (c.form ?? submission?.filings?.recent?.form?.find((f: string) => ["10-K", "20-F", "40-F"].includes(f)) ?? "10-K") as NonNullable<Company["form"]>;
   const reports = `${RAW}/reports/${c.cik}.json`;
-  let classes: Value = null;
+  let classes: Value = null, classesFiled = "";
   const classFacts: ClassFact[] = [];
   for (const r of existsSync(reports) ? JSON.parse(readFileSync(reports, "utf8")) : []) {
     const xml = `${RAW}/reports/${r.accn}.xml.gz`;
@@ -90,7 +94,7 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
     mergeFacts(facts, form === "10-K" ? extra : { "us-gaap": extra["us-gaap"] ?? {} });
     // An old report's classes say nothing about today when a newer cover gives one count.
     const newest = (list: { end: string }[]) => list.map((f) => f.end).sort().at(-1) ?? "";
-    if (days(newest(classShares), newest(facts.dei?.EntityCommonStockSharesOutstanding?.units.shares ?? [])) < 45) classes ??= sumClasses(c.symbol, classShares);
+    if (days(newest(classShares), newest(facts.dei?.EntityCommonStockSharesOutstanding?.units.shares ?? [])) < 45) if (classes === null) { classes = sumClasses(c.symbol, classShares); classesFiled = r.filed ?? newest(classShares); }
     classFacts.push(...perClass);
   }
   // Republic Services' "Revenues" counts what its own businesses bill each other. Its customer sales are the real total.
@@ -111,6 +115,7 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   const pickShares = (counted: Value): Value => (classes === null || (!old && counted !== null && c.symbol !== "BRK-B" && c.symbol !== "BH-A" && classes < counted * 0.9 && classes > counted * 0.02) ? counted : classes);
   // A changed depositary ratio shows up as a split of the listed share only, not of the ordinary ones.
   const splits = c.cik in RECEIPTS && facts["us-gaap"] ? ownSplits(facts["us-gaap"], prices.splits) : prices.splits;
+  if (classes !== null) classes = splits.reduce((n, s) => (s.date > classesFiled ? n * s.ratio : n), classes);
   let built: Built | null = null;
   const home = () => {
     const s = facts["us-gaap"] && buildStatements(facts["us-gaap"], splits, bank, hedges, !c.sic || c.sic.startsWith("6"));
@@ -144,6 +149,17 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   // No company has two trillion shares: those were filed as if in thousands when they weren't.
   const sane = (v: Value): Value => { while (v !== null && v > 2e12) v /= 1000; return v; };
   built.shares = sane(built.shares);
+  const listed = listedCount(c.symbol);
+  if (built.shares === null) { if (listed && (built.adrRatio === undefined || built.adrRatio === 1)) built.shares = listed; }
+  else if (listed) {
+    const cover = form === "10-K" ? null : (await import("./foreign.ts")).coverOf(c.cik), abroadShares = built.adrRatio !== undefined;
+    const now = settle({ shares: built.shares, ...(abroadShares && { ratio: built.adrRatio }) }, listed, {
+      splits: prices.splits, issued: issuedSince(submission?.filings?.recent), cover: cover ? (await import("./foreign.ts")).coverCounts(cover)[0] : undefined, oneClass: cover?.shares.length === 1 && !SPECIAL_VOTES.has(c.symbol), today,
+    });
+    built.shares = now.shares;
+    if (abroadShares) built.adrRatio = now.ratio;
+    if (now.reason === "merger" || now.reason === "offering" || now.reason === "listed") (built.notes ??= []).push(`The number of shares is the one the exchange lists today. The company has issued shares since its latest report${now.reason === "listed" ? "" : now.reason === "merger" ? ", usually to pay for a merger or a purchase, so the figures from that report don't include the other business yet" : ""}.`);
+  }
   for (const t of [annual, quarterly, ttm]) for (const k of ["sharesDiluted", "sharesBasic"]) if (t.rows[k]) t.rows[k] = t.rows[k].map(sane);
   for (const t of [annual, quarterly, ttm]) fixSlips(t);
   dropFalseZeros(annual);
