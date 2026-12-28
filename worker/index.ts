@@ -36,21 +36,30 @@ function pageOf(text: string, url: URL): string {
 }
 
 // Needed before login so the phone can install the app and show its icon.
-const OPEN = new Set(["/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"]);
+const OPEN = new Set(["/enter.js", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"]);
 
 const TOO_MANY = "Too many attempts. Wait a minute and try again.";
+/** The forms' own script asks for a short answer, which it can ask for again if the connection drops. Without it the form works as usual. */
+const short = (request: Request) => request.headers.get("Accept") === "application/json";
+const entered = (request: Request, to: string, cookies: string[]) => {
+  if (!short(request)) return go(to, cookies);
+  const res = json({ to });
+  for (const c of cookies) res.headers.append("Set-Cookie", c);
+  return res;
+};
 const tooMany = async (request: Request, env: Env) => !!env.LOGIN_LIMIT && !(await env.LOGIN_LIMIT.limit({ key: addressOf(request) })).success;
 
 /** The page behind an invitation, or behind a link for a new password. */
 async function join(request: Request, env: Env, token: string): Promise<Response> {
-  const link = /^[0-9a-f]{64}$/.test(token) ? await invited(env, token) : null;
-  if (!link) return page((nonce) => notePage({ nonce, title: "This link doesn't work any more", text: "It has expired or was already used. Ask the person who sent it for a new one." }), 410);
-  const form = (message = "", status = 200, typed = "") => page((nonce) => joinPage({ nonce, token, ...link, message, typed }), status);
-  if (request.method !== "POST") return form();
+  const link = /^[0-9a-f]{64}$/.test(token) ? await invited(env, token) : "gone", post = request.method === "POST";
+  if (link === "used" && !post) return await whoIs(request, env, true) ? go("/") : login("/", "This link was already used. Log in with the username and password you chose.", 410);
+  if (link === "gone") return post && short(request) ? json({ error: "This link has expired or was already used. Ask for a new one." }, 410) : page((nonce) => notePage({ nonce, title: "This link doesn't work any more", text: "It has expired or was already used. Ask the person who sent it for a new one." }), 410);
+  const form = (message = "", status = 200, typed = "") => post && short(request) ? json({ error: message }, status) : link === "used" ? login("/", message, status, typed) : page((nonce) => joinPage({ nonce, token, ...link, message, typed }), status);
+  if (!post) return form();
   const sent = await request.formData().catch(() => new FormData()), username = String(sent.get("username") ?? "");
   if (await tooMany(request, env)) return form(TOO_MANY, 429, username);
   const { cookies, status, error } = await accept(request, env, token, username, String(sent.get("password") ?? ""));
-  return cookies ? go("/", cookies) : form(error, status, username);
+  return cookies ? entered(request, "/", cookies) : form(error, status, username);
 }
 
 const YEARS_2 = "max-age=63072000";
@@ -64,10 +73,10 @@ async function answer(request: Request, env: Env): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD" && !sameSite(request, url)) return json({ error: "Not allowed from another website" }, 403);
   if (path === "/login" && request.method === "POST") {
     const form = await request.formData().catch(() => new FormData()), next = pageOf(String(form.get("next") ?? "/"), url);
-    const username = String(form.get("username") ?? "");
-    if (await tooMany(request, env)) return login(next, TOO_MANY, 429, username);
+    const username = String(form.get("username") ?? ""), no = (error = "", status = 401) => short(request) ? json({ error }, status) : login(next, error, status, username);
+    if (await tooMany(request, env)) return no(TOO_MANY, 429);
     const { cookies, status, error } = await logIn(request, env, username, String(form.get("password") ?? ""));
-    return cookies ? go(next, cookies) : login(next, error, status, username);
+    return cookies ? entered(request, next, cookies) : no(error, status);
   }
   if (path.startsWith("/join/")) return join(request, env, path.slice(6));
   const quick = path.startsWith("/data/") || path.startsWith("/assets/") || (path.startsWith("/api/") && !/^\/api\/(user|devices|admin)(\/|$)/.test(path));

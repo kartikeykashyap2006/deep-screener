@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { UserData } from "../shared/types.ts";
 import { addressOf, deviceOf, placeOf } from "../worker/visitor.ts";
-import { as, form, kept, login, PASSWORD, send, site, type Login, type Site } from "./helpers.ts";
+import { arrive, as, form, kept, login, PASSWORD, send, site, type Login, type Site } from "./helpers.ts";
 
 const lists = (...recent: string[]): UserData => ({ version: 1, updatedAt: 1, watchlists: [{ id: "main", name: "Watchlist", symbols: [] }], screens: [], notes: {}, holdings: [], alerts: [], recent, settings: { theme: "system" } });
 const save = (env: Site, me: Login, ...recent: string[]) => as(env, me, "/api/user", "PUT", { base: 0, data: lists(...recent) });
@@ -10,8 +10,10 @@ const read = async (env: Site, me: Login): Promise<any> => (await as(env, me, "/
 const admin = async (env: Site, me: Login): Promise<any> => (await as(env, me, "/api/admin")).json();
 const devices = async (env: Site, me: Login): Promise<any> => (await as(env, me, "/api/devices")).json();
 const invite = async (env: Site, me: Login, label: string): Promise<any> => (await as(env, me, "/api/admin/invites", "POST", { label })).json();
-const join = async (env: Site, token: string, username: string, password: string) => kept(await form(env, `/join/${token}`, { username, password }));
+const join = async (env: Site, token: string, username: string, password: string) => arrive(env, kept(await form(env, `/join/${token}`, { username, password })));
 const ME = "/api/devices", CHROME = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Mobile Safari/537.36";
+/** Any script but our own. */
+const FOREIGN = /<script(?! src="\/enter\.js" defer><\/script>)/i;
 const RAVI = "correct horse 7 battery", MEERA = "another long phrase 9";
 
 // Two guests on one site, used by most checks below. Logging in is slow on purpose, so it's done once.
@@ -144,7 +146,9 @@ test("the owner can't be blocked, removed or reset", async () => {
 
 test("a link works once, and not after it expires or is cancelled", async () => {
   const gone = async (token: string) => { assert.equal((await send(env, `/join/${token}`)).status, 410); assert.equal((await form(env, `/join/${token}`, { username: "late", password: RAVI })).status, 410); };
-  await gone(raviInvite.token);
+  // Used: nobody else gets in with it, not even with a guessed password
+  assert.equal((await send(env, `/join/${raviInvite.token}`)).status, 410);
+  for (const [username, password, status] of [["late", RAVI, 409], ["ravi.k", MEERA, 401]] as const) assert.equal((await form(env, `/join/${raviInvite.token}`, { username, password })).status, status);
   const cancelled = await invite(env, owner, "No one"); await as(env, owner, `/api/admin/invites/${cancelled.id}`, "DELETE"); await gone(cancelled.token);
   const old = await invite(env, owner, "Slow");
   for (let i = 0; i < 2; i++) assert.equal((await send(env, `/join/${old.token}`)).status, 200); // a message app's preview doesn't use it up
@@ -163,7 +167,7 @@ test("a refused name or password doesn't use up the link", async () => {
 });
 test("sent at the same moment, one link makes one account and one name goes to one person", async () => {
   const one = await invite(env, owner, "Twice"), pair = await Promise.all(["twin-a", "twin-b"].map((n) => join(env, one.token, n, RAVI)));
-  assert.deepEqual(pair.map((p) => p.res.status).sort(), [303, 410]);
+  assert.deepEqual(pair.map((p) => p.res.status).sort(), [303, 409]);
   const [a, b] = [await invite(env, owner, "A"), await invite(env, owner, "B")], wanted = await Promise.all([a, b].map((i) => join(env, i.token, "wanted", RAVI)));
   assert.deepEqual(wanted.map((p) => p.res.status).sort(), [303, 409]);
   const { people, invites } = await admin(env, owner);
@@ -265,12 +269,35 @@ test("a login with the old password at the moment of a reset doesn't last", asyn
     assert.deepEqual((await devices(e, fresh)).devices.map((d: any) => d.current), [true]);
   }
 });
+test("an answer lost on a bad connection doesn't leave anyone stuck", async () => {
+  const e = site(), boss = await login(e), { token } = await invite(e, boss, "Guest"), quick = { Accept: "application/json" };
+  await form(e, `/join/${token}`, { username: "guest", password: RAVI }); // the account exists, but the browser never hears of it
+  const page = await send(e, `/join/${token}`), text = await page.text();
+  assert.equal(page.status, 410); assert.match(text, /already used\. Log in/); assert.match(text, /action="\/login"/); assert.doesNotMatch(text, /value="guest"/);
+  const second = await form(e, `/join/${token}`, { username: "guest", password: RAVI }, quick), me = await arrive(e, kept(second));
+  assert.equal(second.status, 200); assert.deepEqual(await second.json(), { to: "/" });
+  assert.equal((await devices(e, me)).devices.length, 1); // the lost login doesn't take up the one place
+  assert.equal((await send(e, `/join/${token}`, { headers: { Cookie: me.cookie } })).headers.get("Location"), "/");
+  // Now that the device is in use, the used link gets nobody else in, even with the password
+  assert.equal((await form(e, `/join/${token}`, { username: "guest", password: RAVI }, quick)).status, 409);
+  const wrong = await form(e, `/join/${token}`, { username: "guest", password: MEERA }, quick);
+  assert.equal(wrong.status, 401); assert.match(((await wrong.json()) as any).error, /Wrong username or password/); assert.equal(wrong.headers.getSetCookie().length, 0);
+  assert.equal((await devices(e, me)).devices.length, 1);
+  // The same for an ordinary login
+  await send(e, "/logout", { method: "POST", headers: { Cookie: me.cookie } });
+  await form(e, "/login", { username: "guest", password: RAVI });
+  const again = await login(e, "guest", RAVI);
+  assert.equal(again.res.status, 303); assert.equal((await devices(e, again)).devices.length, 1); assert.equal((await login(e, "guest", RAVI)).res.status, 409);
+  // A removed person's link is dead
+  await as(e, boss, `/api/admin/people/${again.person}`, "DELETE");
+  assert.equal((await form(e, `/join/${token}`, { username: "guest", password: RAVI }, quick)).status, 410);
+});
 test("text people type can't become code or extra headers", async () => {
   const evil = `<script>alert(1)</script>"'\r\nSet-Cookie: x=1`, made = await invite(env, owner, evil), page = await send(env, `/join/${made.token}`), text = await page.text();
-  assert.equal(page.status, 200); assert.doesNotMatch(text, /<script/i); assert.match(page.headers.get("Content-Security-Policy")!, /script-src 'self'/);
+  assert.equal(page.status, 200); assert.doesNotMatch(text, FOREIGN); assert.match(page.headers.get("Content-Security-Policy")!, /script-src 'self'/);
   assert.equal(page.headers.get("Cache-Control"), "no-store"); assert.equal(page.headers.getSetCookie().length, 0);
   for (const answer of [await form(env, `/join/${made.token}`, { username: evil, password: RAVI }), await form(env, "/login", { username: evil, password: evil, next: evil })]) {
-    assert.ok(answer.status === 400 || answer.status === 401); assert.doesNotMatch(await answer.text(), /<script/i); assert.equal(answer.headers.getSetCookie().length, 0);
+    assert.ok(answer.status === 400 || answer.status === 401); assert.doesNotMatch(await answer.text(), FOREIGN); assert.equal(answer.headers.getSetCookie().length, 0);
   }
   const id = (await devices(env, ravi)).devices.find((d: any) => d.current).id;
   await as(env, ravi, `${ME}/${id}`, "PATCH", { name: `a\u0000\u202e${evil}` });

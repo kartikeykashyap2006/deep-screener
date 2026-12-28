@@ -51,10 +51,11 @@ async function enter(request: Request, env: Env, what: "login" | "accept", args:
   return { status, cookies: loginCookies(body.token, body.person, SESSION_DAYS) };
 }
 export const logIn = (request: Request, env: Env, username: string, password: string) => enter(request, env, "login", { username, password, who: addressOf(request) });
-export const accept = (request: Request, env: Env, token: string, username: string, password: string) => enter(request, env, "accept", { token, username, password });
-export const invited = async (env: Env, token: string): Promise<{ label: string; username: string | null } | null> => {
+export const accept = (request: Request, env: Env, token: string, username: string, password: string) => enter(request, env, "accept", { token, username, password, who: addressOf(request) });
+/** What a link is for, or why it no longer works. */
+export const invited = async (env: Env, token: string): Promise<{ label: string; username: string | null } | "used" | "gone"> => {
   const { status, body } = await accounts(env, "invited", { token });
-  return status === 200 ? body : null;
+  return status === 200 ? body : status === 409 ? "used" : "gone";
 };
 
 const bad = (error: string, status = 400): Answer => ({ body: { error }, status });

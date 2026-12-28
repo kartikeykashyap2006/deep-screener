@@ -16,6 +16,7 @@ const nameOf = (v: unknown) => words(v, 60).toLowerCase();
 const short = () => crypto.randomUUID().slice(0, 13);
 
 const GONE = "This link has expired or was already used. Ask for a new one.";
+const USED = "This link was already used. Log in with the username and password you chose.";
 function badName(username: string): string | null {
   if (!/^[a-z0-9][a-z0-9._-]{2,19}$/.test(username)) return "Choose a username of 3 to 20 letters, numbers, dots or dashes.";
   return null;
@@ -35,11 +36,13 @@ export class Accounts {
     sql.exec("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, person TEXT NOT NULL, proof TEXT, name TEXT NOT NULL DEFAULT '', device TEXT NOT NULL, place TEXT NOT NULL, created INTEGER NOT NULL, used INTEGER NOT NULL, expires INTEGER NOT NULL)");
     sql.exec("CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, person TEXT, label TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL)");
     sql.exec("CREATE TABLE IF NOT EXISTS misses (who TEXT NOT NULL, wide TEXT NOT NULL, at INTEGER NOT NULL)");
+    // Links that were used, for a while: on a bad connection the answer can get lost, and the browser sends the form again.
+    sql.exec("CREATE TABLE IF NOT EXISTS spent (token TEXT PRIMARY KEY, person TEXT NOT NULL, at INTEGER NOT NULL)");
     sql.exec("INSERT OR IGNORE INTO people (id, username, label, created) VALUES (?, ?, ?, ?)", OWNER, OWNER, "You", Date.now());
   }
   all(query: string, ...values: unknown[]) { return this.sql.exec(query, ...values).toArray(); }
   one(query: string, ...values: unknown[]) { return this.all(query, ...values)[0]; }
-  tidy() { this.sql.exec("DELETE FROM sessions WHERE expires <= ?", Date.now()); this.sql.exec("DELETE FROM invites WHERE expires <= ?", Date.now()); }
+  tidy() { this.sql.exec("DELETE FROM sessions WHERE expires <= ?", Date.now()); this.sql.exec("DELETE FROM invites WHERE expires <= ?", Date.now()); this.sql.exec("DELETE FROM spent WHERE at <= ?", Date.now() - INVITE_DAYS * DAY); }
 
   async handle(what: string, a: Args): Promise<Result> {
     switch (what) {
@@ -50,7 +53,7 @@ export class Accounts {
       case "nameDevice": this.sql.exec("UPDATE sessions SET name = ? WHERE id = ? AND person = ?", words(a.name, 40), a.id, a.person); return ok();
       case "dropDevice": this.sql.exec("DELETE FROM sessions WHERE id = ? AND person = ?", a.id, a.person); return ok();
       case "dropOthers": this.sql.exec("DELETE FROM sessions WHERE person = ? AND id != ?", a.person, a.session); return ok();
-      case "invited": { const i = await this.invite(a.token); return i ? ok({ label: i.label, username: i.username ?? null }) : no(410, GONE); }
+      case "invited": { const i = await this.invite(a.token); return i ? ok({ label: i.label, username: i.username ?? null }) : await this.usedBy(a.token) ? no(409, USED) : no(410, GONE); }
       case "accept": return this.accept(a);
       // Everything below is for the owner only, which the Worker checks first.
       case "people": return ok(this.people(a.session));
@@ -94,7 +97,7 @@ export class Accounts {
   /** Anyone but the owner, who can't be blocked or removed. */
   guest(id: unknown) { return id === OWNER ? undefined : this.one("SELECT * FROM people WHERE id = ?", String(id)); }
   /** Logs a person out everywhere and cancels links made for them. */
-  leave(person: string) { this.sql.exec("DELETE FROM sessions WHERE person = ?", person); this.sql.exec("DELETE FROM invites WHERE person = ?", person); }
+  leave(person: string) { this.sql.exec("DELETE FROM sessions WHERE person = ?", person); this.sql.exec("DELETE FROM invites WHERE person = ?", person); this.sql.exec("DELETE FROM spent WHERE person = ?", person); }
   /** How many devices may be logged in at once. An invited person starts with one, so a login can't be passed around. No limit for the owner. */
   limit(p: any): number | null { return !p || p.id === OWNER ? null : p.allowed; }
   keepNewest(person: string, count: number) { this.sql.exec("DELETE FROM sessions WHERE person = ? AND id NOT IN (SELECT id FROM sessions WHERE person = ? ORDER BY used DESC, created DESC LIMIT ?)", person, person, count); }
@@ -132,7 +135,9 @@ export class Accounts {
     const p = this.one("SELECT * FROM people WHERE id = ? AND blocked = 0", person), limit = this.limit(p);
     if (!p) return no(403, "This account is blocked. Ask the person who runs this site.");
     if (p.hash !== knownHash) return no(401, "Wrong username or password."); // a new password was set at this very moment
-    // The login this browser had until now ends, so logging in again doesn't count as another device.
+    // The login this browser had until now ends, so logging in again doesn't count as another device. Neither does a login
+    // that no browser ever came back with: its answer got lost on the way.
+    this.sql.exec("DELETE FROM sessions WHERE person = ? AND used = created", person);
     if (limit !== null && this.one("SELECT COUNT(*) AS n FROM sessions WHERE person = ? AND token != ?", person, before ?? "").n >= limit)
       return no(409, `This account is already in use on ${limit === 1 ? "another device" : `${limit} other devices`}. Log out there first, or ask the person who runs this site.`);
     if (before) this.sql.exec("DELETE FROM sessions WHERE token = ?", before);
@@ -144,14 +149,14 @@ export class Accounts {
 
   async check(a: Args): Promise<Result> {
     const now = Date.now(), hash = await hashOf(String(a.token));
-    const s = this.one("SELECT s.id, s.person, s.proof, s.used, s.place FROM sessions s JOIN people p ON p.id = s.person WHERE s.token = ? AND s.expires > ? AND p.blocked = 0", hash, now);
+    const s = this.one("SELECT s.id, s.person, s.proof, s.used, s.created, s.place FROM sessions s JOIN people p ON p.id = s.person WHERE s.token = ? AND s.expires > ? AND p.blocked = 0", hash, now);
     if (!s) return no(401, "Log in first");
     if (s.person === OWNER && !same(String(s.proof), await sign(this.ownerPassword, `session:${s.id}`))) {
       this.sql.exec("DELETE FROM sessions WHERE id = ?", s.id);
       return no(401, "Log in first");
     }
-    if (now - s.used > NOTE_EVERY) {
-      this.sql.exec("UPDATE sessions SET used = ?, place = ? WHERE id = ?", now, words(a.place, 80) || s.place, s.id);
+    if (now - s.used > NOTE_EVERY || s.used === s.created) {
+      this.sql.exec("UPDATE sessions SET used = ?, place = ? WHERE id = ?", Math.max(now, s.created + 1), words(a.place, 80) || s.place, s.id);
       this.sql.exec("UPDATE people SET seen = ? WHERE id = ?", now, s.person);
     }
     return ok({ person: s.person, session: s.id });
@@ -181,16 +186,23 @@ export class Accounts {
     const hash = await hashOf(String(token));
     return this.one("SELECT i.*, p.username FROM invites i LEFT JOIN people p ON p.id = i.person WHERE i.token = ? AND i.expires > ?", hash, Date.now());
   }
+  async usedBy(token: unknown) { return this.one("SELECT p.* FROM spent s JOIN people p ON p.id = s.person WHERE s.token = ?", await hashOf(String(token))); }
+  /** The form of a link that was just used, sent once more. That's an ordinary login, with the same password and the same limits. */
+  async repeated(a: Args): Promise<Result> {
+    const p = await this.usedBy(a.token);
+    if (!p) return no(410, GONE);
+    return nameOf(a.username) === p.username ? this.login(a) : no(409, USED);
+  }
   /** Uses up a link: a new account, or a new password for one that exists. */
   async accept(a: Args): Promise<Result> {
     const first = await this.invite(a.token);
-    if (!first) return no(410, GONE);
+    if (!first) return this.repeated(a);
     const username = first.username ?? nameOf(a.username), wrong = (first.person ? null : badName(username)) ?? badPassword(a.password, username);
     if (wrong) return no(400, wrong);
     if (!first.person && (username === OWNER || username === "admin" || this.one("SELECT id FROM people WHERE username = ?", username))) return no(409, "That username is taken. Choose another one.");
     const salt = newToken(), hash = await passwordHash(a.password, salt), now = Date.now(), again = await this.invite(a.token);
     // From here on nothing waits, so two people can't use the same link or name.
-    if (!again) return no(410, GONE);
+    if (!again) return this.repeated(a);
     let person: string = again.person;
     if (person) {
       this.sql.exec("UPDATE people SET salt = ?, hash = ? WHERE id = ?", salt, hash, person);
@@ -201,6 +213,7 @@ export class Accounts {
       this.sql.exec("INSERT INTO people (id, username, label, salt, hash, created) VALUES (?, ?, ?, ?, ?, ?)", person, username, again.label, salt, hash, now);
     }
     this.sql.exec("DELETE FROM invites WHERE id = ?", again.id);
+    this.sql.exec("INSERT OR REPLACE INTO spent (token, person, at) VALUES (?, ?, ?)", again.token, person, now);
     return this.enter(person, hash, a);
   }
 }

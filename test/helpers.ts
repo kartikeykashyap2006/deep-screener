@@ -35,7 +35,9 @@ export function kept(res: Response): Login {
   const cookies = res.headers.getSetCookie().map((c) => c.split(";")[0]);
   return { cookie: cookies.join("; "), person: cookies.find((c) => c.startsWith("who="))?.slice(4) ?? "", res };
 }
-export const login = async (env: Env, username = "owner", password = PASSWORD, headers: Record<string, string> = {}) => kept(await form(env, "/login", { username, password }, headers));
+/** A browser opens a page right after logging in. Until it does, the server takes the answer for lost. */
+export const arrive = async (env: Env, me: Login): Promise<Login> => { if (me.cookie) await send(env, "/", { headers: { Cookie: me.cookie } }); return me; };
+export const login = async (env: Env, username = "owner", password = PASSWORD, headers: Record<string, string> = {}) => arrive(env, kept(await form(env, "/login", { username, password }, headers)));
 
 /** A request the app itself makes while this person is logged in. */
 export const as = (env: Env, me: Login, path: string, method = "GET", body?: unknown, headers: Record<string, string> = {}) => send(env, path, {
