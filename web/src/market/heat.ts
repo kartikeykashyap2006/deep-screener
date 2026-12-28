@@ -1,5 +1,6 @@
 // What the heat map can colour by, and how a number becomes one of nine shades.
 import type { ScreenerData, Value } from "../../../shared/types.ts";
+import { mine } from "../who.ts";
 
 export type Shade = { id: string; metric: string; name: string; long: string; steps: [number, number, number, number]; price: boolean; low: string; high: string };
 // `steps` are where each darker shade begins. Under the first one it counts as flat and stays grey.
@@ -45,6 +46,6 @@ export function together(list: Row[], values: Value[] | undefined, price: boolea
   return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
 }
 
-const KEY = "deep-screener-map-colours";
+const KEY = mine("deep-screener-map-colours");
 export const savedPalette = (): "green" | "blue" => { try { return localStorage.getItem(KEY) === "blue" ? "blue" : "green"; } catch { return "green"; } };
 export const savePalette = (p: "green" | "blue") => { try { localStorage.setItem(KEY, p); } catch { /* private browsing */ } };

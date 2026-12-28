@@ -13,7 +13,7 @@ type Group = { title: string; items: Item[] };
 type Extras = { etfs: IndexEntry[]; screens: { id: string; name: string; line: string; to: string }[]; metrics: { id: string; name: string; short: string; help: string }[] };
 const PAGES: [string, string, string][] = [
   ["/", "Home", "start overview movers"], ["/screener", "Screener", "filter find stocks"], ["/watchlist", "Watchlist", "saved my stocks portfolio"], ["/compare", "Compare companies", "versus side by side"],
-  ["/heatmap", "Heat map", "market map sectors treemap"], ["/calendar", "Earnings calendar", "results dates reports"], ["/etfs", "ETFs", "funds index"], ["/investors", "Investors", "buffett berkshire 13f who owns institutions"], ["/insider-buying", "Insider buying", "insiders directors form 4 purchases"], ["/news", "News", "headlines"], ["/learn", "What the numbers mean", "help glossary guide learn how to"],
+  ["/heatmap", "Heat map", "market map sectors treemap"], ["/calendar", "Earnings calendar", "results dates reports"], ["/etfs", "ETFs", "funds index"], ["/investors", "Investors", "buffett berkshire 13f who owns institutions"], ["/insider-buying", "Insider buying", "insiders directors form 4 purchases"], ["/news", "News", "headlines"], ["/learn", "What the numbers mean", "help glossary guide learn how to"], ["/devices", "Your devices", "account logins log out phone laptop sessions"],
 ];
 const company = (c: IndexEntry): Item => c.kind === "etf" ? fund(c) : { key: `s${c.symbol}`, to: `/stock/${c.symbol}`, code: c.symbol, name: c.name, note: c.sector };
 const fund = (c: IndexEntry): Item => ({ key: `e${c.symbol}`, to: `/etf/${c.symbol}`, code: c.symbol, name: c.name, note: "ETF" });

@@ -30,6 +30,13 @@ React, TypeScript and a single Cloudflare Worker, with a data pipeline in plain 
 **Keep track**
 - Compare companies side by side, keep watchlists, holdings, notes and price alerts, and find them again on your other devices
 
+**Share it with a few people**
+- Separate accounts: each person has their own watchlists, screens, holdings, notes and alerts
+- Only people you invite can join. The Admin page makes a link that works once and expires after three days, and the person picks their own username and password
+- An invited login works on one device at a time, so it can't be passed around. The owner can allow up to five for a person
+- Block or remove an account, or make a link for a new password
+- A Devices page shows where you're logged in, and can log any device out
+
 ![Company page](docs/stock.jpg)
 
 | Sales by product, and 19 years at a glance | Every statement line can be charted |
@@ -57,7 +64,7 @@ flowchart TB
 
 There is no database of company data and no server to look after. The pipeline does the heavy work ahead of time and writes small JSON files. The browser loads the screener table once, plus a small history file for each yearly figure you filter on, and does all filtering and sorting itself.
 
-The Worker does only what has to be live: prices, charts, news, new filings and insider trades. It keeps answers for a short time so that repeat visits don't use up free limits. A small SQLite store, a Durable Object, holds watchlists, screens and notes.
+The Worker does only what has to be live: prices, charts, news, new filings and insider trades. It keeps answers for a short time so that repeat visits don't use up free limits. A small SQLite store, a Durable Object, holds accounts, logins, and each person's watchlists, screens, holdings and notes. Passwords and login tokens are stored only as hashes, and repeated wrong guesses are held back.
 
 All charts, from candles to the heat map, are drawn as SVG by the project's own code. No chart library is used.
 
@@ -84,7 +91,7 @@ Ratios, scores and growth figures are calculated here from the above.
 1. Type check and tests, before anything is downloaded.
 2. Download only what is new. The SEC's daily lists show which companies filed something, so the reports of all others are skipped.
 3. Build all files again, then run [`check.ts`](pipeline/check.ts) on the result.
-4. Publish, then test that the site is up and that its data can't be read without the password.
+4. Publish, then test that the site is up and that its data can't be read without logging in.
 
 The check refuses to publish when in doubt, because a late update does less harm than wrong figures. Among other things, it stops when:
 
@@ -122,6 +129,8 @@ npm run dev                      # builds the site and serves it on http://local
 npm test
 ```
 
+Log in with the username `owner` and your `APP_PASSWORD`.
+
 Later, `npm run data:update` fetches only what changed. `npm run data` refreshes the ETFs too.
 
 To put it online you need a Cloudflare account. The free plan is enough:
@@ -134,6 +143,8 @@ npx wrangler secret put SEC_CONTACT
 npx wrangler secret put FINNHUB_KEY    # optional
 ```
 
+You log in as `owner` with `APP_PASSWORD`, and can pick another username on the Admin page. Changing `APP_PASSWORD` logs you out on every device. Everyone else gets an invite link from the Admin page.
+
 For the automatic updates, add three repository secrets in GitHub: `SEC_CONTACT`, `CLOUDFLARE_ACCOUNT_ID`, and `CLOUDFLARE_API_TOKEN` with the "Edit Cloudflare Workers" permissions. The first run may need a second one to finish the download.
 
 ## Project structure
@@ -141,7 +152,7 @@ For the automatic updates, add three repository secrets in GitHub: `SEC_CONTACT`
 | Folder | What is in it |
 |---|---|
 | `pipeline/` | Downloads, statements, measures, ETFs, owners, and the check before publishing |
-| `worker/` | Login, live data and saved lists |
+| `worker/` | Accounts, login, live data and saved lists |
 | `web/` | The app, with plain CSS and hand-written SVG charts |
 | `shared/` | Data types and the list of measures, used by all three |
 | `test/` | Automated tests |
@@ -154,6 +165,7 @@ For the automatic updates, add three repository secrets in GitHub: `SEC_CONTACT`
 - Most foreign companies report once or twice a year, so they have no quarterly view.
 - Prices in the screener are from the last update. Company pages show live prices.
 - Price alerts are checked only while the app is open.
-- Price data is for personal use, so the app sits behind a password.
+- Price data is for personal use, so everything sits behind a login. Accounts are meant for a few people you know, not for the public.
+- People can't see each other's lists, and the Admin page doesn't show them. Whoever owns the Cloudflare account could still technically reach what is saved there, so tell the people you invite.
 
 This is a research tool, not investment advice.

@@ -1,6 +1,7 @@
 // Price alerts: which ones have been reached. Checked only while the app is open.
 import { useSyncExternalStore } from "react";
 import type { UserData } from "../../../shared/types.ts";
+import { mine } from "../who.ts";
 import type { Quotes } from "./quotes.ts";
 
 export type Alert = UserData["alerts"][number];
@@ -9,7 +10,7 @@ export type Hit = { price: number; at: number; seen?: boolean };
 export const reached = (a: Alert, price: number) => (a.above !== null && price >= a.above) || (a.below !== null && price <= a.below);
 
 // Kept on this device, apart from the synced data: it only says what this screen has already shown.
-const KEY = "deep-screener-alerts";
+const KEY = mine("deep-screener-alerts");
 const read = (): Record<string, Hit> => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; } };
 let hits = read();
 const listeners = new Set<() => void>();

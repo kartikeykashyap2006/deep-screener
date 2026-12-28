@@ -19,6 +19,8 @@ const Investors = lazy(() => import("./investors/Investors.tsx"));
 const InsiderBuying = lazy(() => import("./investors/InsiderBuying.tsx"));
 const InvestorPage = lazy(() => import("./investors/Investors.tsx").then((m) => ({ default: m.InvestorPage })));
 const AlertWatcher = lazy(() => import("./watchlist/Alerts.tsx").then((m) => ({ default: m.AlertWatcher })));
+const Devices = lazy(() => import("./account/Devices.tsx"));
+const Admin = lazy(() => import("./account/Admin.tsx"));
 const Learn = lazy(() => import("./learn/Learn.tsx"));
 const Stock = lazy(() => import("./Stock.tsx").then((m) => ({ default: m.Stock })));
 
@@ -104,6 +106,8 @@ export function App() {
       case "calendar": return <Calendar />;
       case "news": return <News />;
       case "learn": return <Learn />;
+      case "devices": return <Devices />;
+      case "admin": return <Admin />;
       case "etfs": return <EtfList />;
       case "insider-buying": return <InsiderBuying />;
       case "investors": return symbol ? <InvestorPage key={symbol} id={symbol} companies={companies} /> : <Investors />;
@@ -120,6 +124,7 @@ export function App() {
         <Link to="/" className="brand"><img src="/icon.svg" alt="" width="28" height="28" /><span>Deep Screener</span></Link>
         <Search companies={companies ?? []} />
         <ThemeButton />
+        <Link to="/devices" className="who" aria-label="Your devices" title="Your devices" aria-current={at === "/devices" || at === "/admin" ? "page" : undefined}>{icon("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20.500c.500-4 3.500-6 8-6s7.500 2 8 6")}</Link>
         <form method="post" action="/logout"><button className="quiet">Log out</button></form>
       </header>
       <nav className="pages" aria-label="Main">{links(PAGES.slice(0, ON_PHONE))}<More active={PAGES.slice(ON_PHONE).some(([to]) => to === at)}>{links(PAGES.slice(ON_PHONE))}</More></nav>

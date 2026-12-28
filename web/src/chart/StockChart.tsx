@@ -7,11 +7,12 @@ import { fixed, percent, short } from "../format.ts";
 import { useParam } from "../stock/shared.tsx";
 import { Segments } from "../ui.tsx";
 import { useWidth } from "../useWidth.ts";
+import { mine } from "../who.ts";
 import { alignTo, bundle, commonStart, dateLabel, rebase, rsi, sma } from "./math.ts";
 import { Plot, type Line, type Panel } from "./Plot.tsx";
 import { useCharts, useSlots } from "./useCharts.ts";
 
-const KEY = "deep-screener-chart", SPY = "SPY", MOST = 3;
+const KEY = mine("deep-screener-chart"), SPY = "SPY", MOST = 3;
 type Options = { candles: boolean; volume: boolean; a50: boolean; a200: boolean; rsi: boolean; dividends: boolean; log: boolean };
 const PLAIN: Options = { candles: false, volume: false, a50: false, a200: false, rsi: false, dividends: false, log: false };
 const remembered = (): Options => { try { return { ...PLAIN, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") }; } catch { return PLAIN; } };

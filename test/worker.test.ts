@@ -1,46 +1,42 @@
 import assert from "node:assert/strict";
 import test, { afterEach } from "node:test";
-import { isLoggedIn, sessionCookie } from "../worker/auth.ts";
-import worker from "../worker/index.ts";
 import { toChart, type Env } from "../worker/market.ts";
+import { form, login, PASSWORD, send, site } from "./helpers.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
-const env: Env = { APP_PASSWORD: "test-value", FINNHUB_KEY: "k", ASSETS: { fetch: async () => new Response("<html>", { headers: { "Content-Type": "text/html" } }) } };
-const cookie = (await sessionCookie("test-value")).split(";")[0];
-const get = (path: string, headers: Record<string, string> = { Cookie: cookie }, e = env) => worker.fetch(new Request(`https://x.test${path}`, { headers }), e);
-const login = (password: string, e = env) => worker.fetch(new Request("https://x.test/login", { method: "POST", body: new URLSearchParams({ password }) }), e);
+const env = site({ FINNHUB_KEY: "k" }), owner = await login(env), cookie = owner.cookie;
+const get = (path: string, headers: Record<string, string> = { Cookie: cookie }, e: Env = env) => send(e, path, { headers });
 
 test("nothing private is served without logging in", async () => {
-  for (const path of ["/api/quote/NVDA", "/api/chart/NVDA?range=1Y", "/data/index.json", "/data/companies/NVDA.json"]) assert.equal((await get(path, {})).status, 401, path);
+  for (const path of ["/api/quote/NVDA", "/api/chart/NVDA?range=1Y", "/data/index.json", "/data/companies/NVDA.json", "/api/user", "/api/devices", "/api/admin"]) assert.equal((await get(path, {})).status, 401, path);
   assert.match(await (await get("/stock/NVDA", {})).text(), /Password/);
   assert.equal((await get("/", {}, { ...env, APP_PASSWORD: undefined })).status, 503);
+  assert.equal((await get("/", {}, { ...env, STORE: undefined as any })).status, 503);
 });
 test("login accepts only the right password and limits attempts", async () => {
-  const ok = await login("test-value");
-  assert.equal(ok.status, 303);
-  assert.match(ok.headers.get("Set-Cookie")!, /HttpOnly; Secure/);
-  assert.equal((await login("nope")).status, 401);
-  assert.equal((await login("test-value", { ...env, LOGIN_LIMIT: { limit: async () => ({ success: false }) } })).status, 429);
+  assert.equal(owner.res.status, 303);
+  const [session, who] = owner.res.headers.getSetCookie();
+  assert.match(session, /^session=[0-9a-f]{64};/); for (const part of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"]) assert.ok(session.split("; ").includes(part), part);
+  assert.match(who, /^who=owner;/);
+  const wrong = await login(env, "owner", "nope");
+  assert.equal(wrong.res.status, 401); assert.equal(wrong.cookie, "");
+  assert.equal((await login({ ...env, LOGIN_LIMIT: { limit: async () => ({ success: false }) } })).res.status, 429);
 });
 test("logging in leads to the page asked for, and never to another website", async () => {
-  const to = async (next: string) => (await worker.fetch(new Request("https://x.test/login", { method: "POST", body: new URLSearchParams({ password: "test-value", next }) }), env)).headers.get("Location");
+  const to = async (next: string) => (await form(env, "/login", { username: "owner", password: PASSWORD, next })).headers.get("Location");
   assert.equal(await to("/stock/KO/income?x=1"), "/stock/KO/income?x=1");
-  for (const bad of ["https://evil.test/", "//evil.test", "/\\evil.test", "/.//evil.test", "/login", "/logout", "/api/user", "javascript:alert(1)", ""]) assert.equal(await to(bad), "/", bad);
+  for (const bad of ["https://evil.test/", "//evil.test", "/\\evil.test", "/.//evil.test", "/login", "/logout", "/api/user", "/join/abc", "javascript:alert(1)", ""]) assert.equal(await to(bad), "/", bad);
   assert.match(await (await get("/screener?x=%22%3E&y=1", {})).text(), /name="next" value="\/screener\?x=%22%3E&#38;y=1"/);
-  const wrong = await worker.fetch(new Request("https://x.test/login", { method: "POST", body: new URLSearchParams({ password: "nope", next: "/news" }) }), env);
+  const wrong = await form(env, "/login", { username: "owner", password: "nope", next: "/news" });
   assert.match(await wrong.text(), /value="\/news"/);
 });
-test("logging out clears the session and the pages the browser kept", async () => {
-  const out = await worker.fetch(new Request("https://x.test/logout", { method: "POST", headers: { Cookie: cookie } }), env);
-  assert.match(out.headers.get("Set-Cookie")!, /^session=;.*Max-Age=0/); assert.equal(out.headers.get("Clear-Site-Data"), '"cache"');
+test("logging out ends the login and clears the pages the browser kept", async () => {
+  const me = await login(env), out = await send(env, "/logout", { method: "POST", headers: { Cookie: me.cookie } }), [session, who] = out.headers.getSetCookie();
+  assert.match(session, /^session=;.*Max-Age=0/); assert.match(who, /^who=;.*Max-Age=0/); assert.equal(out.headers.get("Clear-Site-Data"), '"cache"');
+  // A copy of the cookie is worth nothing afterwards.
+  for (const path of ["/data/index.json", "/api/devices", "/api/quote/NVDA"]) assert.equal((await get(path, { Cookie: me.cookie })).status, 401, path);
   assert.equal((await get("/login")).headers.get("Location"), "/");
-});
-test("sessions reject tampering, expiry and a changed password", async () => {
-  assert.equal(await isLoggedIn("test-value", cookie), true);
-  assert.equal(await isLoggedIn("other", cookie), false);
-  assert.equal(await isLoggedIn("test-value", cookie.replace(/=\d+/, "=9999999999")), false);
-  assert.equal(await isLoggedIn("test-value", cookie, Date.now() + 31 * 86400e3), false);
 });
 test("uses Finnhub, with its own ticker style", async () => {
   let asked = "";

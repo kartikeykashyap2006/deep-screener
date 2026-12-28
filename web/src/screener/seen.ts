@@ -1,5 +1,6 @@
 // Remembers what each saved screen found, to say what's new the next time. Kept on this device only.
-const KEY = "deep-screener-seen";
+import { mine } from "../who.ts";
+const KEY = mine("deep-screener-seen");
 type Found = { day: string; symbols: string[] };
 type Seen = Record<string, { now: Found; before?: Found }>;
 const read = (): Seen => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}") ?? {}; } catch { return {}; } };

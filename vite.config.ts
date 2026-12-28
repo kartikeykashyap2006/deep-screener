@@ -19,6 +19,6 @@ const liveData: Plugin = {
 const worker = "http://localhost:8788";
 export default defineConfig({
   root: "web", plugins: [react(), liveData],
-  server: { port: 5188, strictPort: true, proxy: { "/api": worker, "/login": worker, "/logout": worker } },
+  server: { port: 5188, strictPort: true, proxy: { "/api": worker, "/login": worker, "/logout": worker, "/join": worker } },
   build: { outDir: "../dist", emptyOutDir: false },
 });

@@ -3,8 +3,9 @@
 import { useSyncExternalStore } from "react";
 import type { UserData } from "../../shared/types.ts";
 import { mergeUser, same } from "./storeMerge.ts";
+import { mine, who } from "./who.ts";
 
-const KEY = "deep-screener";
+const KEY = mine("deep-screener");
 const empty = (): UserData => ({ version: 1, updatedAt: 0, watchlists: [{ id: "main", name: "Watchlist", symbols: [] }], screens: [], notes: {}, holdings: [], alerts: [], recent: [], settings: { theme: "system" } });
 
 function read(): UserData {
@@ -40,7 +41,7 @@ export const addRecent = (symbol: string) => { if (data.recent[0] !== symbol) sa
 /** local: kept on this device only. offline: will be sent when the connection is back. */
 export type SyncStatus = { state: "local" | "syncing" | "synced" | "offline" | "failed"; at?: number; message?: string };
 type Agreed = { updatedAt: number; data: UserData | null };
-const AGREED = "deep-screener-synced", NEVER: Agreed = { updatedAt: 0, data: null };
+const AGREED = mine("deep-screener-synced"), NEVER: Agreed = { updatedAt: 0, data: null };
 let status: SyncStatus = { state: "local" }, agreed = NEVER, timer = 0, running = false, again = false, off = false, looked = 0;
 const watchers = new Set<() => void>();
 const report = (next: SyncStatus) => { if (!same(next, status)) { status = next; watchers.forEach((f) => f()); } };
@@ -68,7 +69,9 @@ function absorb(server: Agreed) {
   agree(server);
 }
 const pending = () => !same({ ...data, updatedAt: 0 }, { ...(agreed.data ?? empty()), updatedAt: 0 });
-const send = (keepalive = false) => fetch("/api/user", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base: agreed.updatedAt, data }), keepalive });
+/** Says whose lists these are. If someone else has logged in here meanwhile, the server refuses instead of mixing them. */
+const AS = { "X-Person": who };
+const send = (keepalive = false) => fetch("/api/user", { method: "PUT", headers: { ...AS, "Content-Type": "application/json" }, body: JSON.stringify({ base: agreed.updatedAt, data }), keepalive });
 
 /** The session ended. Changes are safe on this device, and the login page leads back here. */
 const locked = (res: Response) => { if (res.status === 401) location.reload(); return res; };
@@ -82,7 +85,7 @@ async function sync(look: boolean) {
     refresh();
     if (look || pending()) report({ ...status, state: "syncing" });
     if (look) {
-      const res = locked(await fetch("/api/user"));
+      const res = locked(await fetch("/api/user", { headers: AS }));
       if (res.status === 404) { off = true; report({ state: "local" }); return; }
       if (!res.ok) throw new Error(String(res.status));
       looked = Date.now();

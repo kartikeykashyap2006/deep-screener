@@ -1,32 +1,25 @@
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
 import test, { afterEach } from "node:test";
 import type { UserData } from "../shared/types.ts";
-import { sameSite, sessionCookie } from "../worker/auth.ts";
+import { sameSite } from "../worker/auth.ts";
 import { mergeReports, toEvents, toTrend } from "../worker/finnhub.ts";
-import worker, { Store } from "../worker/index.ts";
 import { closeOn, toCandles, toChart, toMini, type Env } from "../worker/market.ts";
 import { fromFinnhub, merge, parseRss } from "../worker/news.ts";
 import { mergeUser, same } from "../web/src/storeMerge.ts";
+import { login, send, site, type Site } from "./helpers.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
-const cookie = (await sessionCookie("test-value")).split(";")[0];
-const env: Env = { APP_PASSWORD: "test-value", ASSETS: { fetch: async () => new Response("<html>", { headers: { "Content-Type": "text/html" } }) } };
-const call = (path: string, init: RequestInit = {}, e = env) => worker.fetch(new Request(`https://x.test${path}`, { ...init, headers: { Cookie: cookie, ...init.headers } }), e);
-/** Stands in for the Durable Object, on Node's own SQLite. */
-function withStore(): Env {
-  const db = new DatabaseSync(":memory:"), full: Env = { ...env };
-  const store = new Store({ storage: { sql: { exec: (q, ...v) => { const s = db.prepare(q); return { toArray: () => s.all(...(v as any[])), ...(/^SELECT/.test(q) ? {} : { done: s.run(...(v as any[])) }) }; } } } }, full);
-  full.STORE = { idFromName: (n) => n, get: () => ({ fetch: (u, init) => store.fetch(new Request(u, init)) }) };
-  return full;
-}
+const env = site(), owner = await login(env);
+/** A site with nothing saved yet. The login stays the same, because logging in is slow on purpose. */
+const fresh = (): Site => { const e = site(); e.dbs.set("accounts", env.dbs.get("accounts")!); return e; };
+const call = (path: string, init: RequestInit = {}, e: Env = env) => send(e, path, { ...init, headers: { Cookie: owner.cookie, "X-Person": owner.person, ...init.headers } });
 const me = (part: Partial<UserData> = {}): UserData => ({ version: 1, updatedAt: 1, watchlists: [{ id: "main", name: "Watchlist", symbols: [] }], screens: [], notes: {}, holdings: [], alerts: [], recent: [], settings: { theme: "system" }, ...part });
 const put = (body: unknown, e: Env, headers: Record<string, string> = { "Sec-Fetch-Site": "same-origin" }) => call("/api/user", { method: "PUT", body: typeof body === "string" ? body : JSON.stringify(body), headers }, e);
 
 test("every endpoint needs a login", async () => {
-  for (const p of ["/api/quotes?symbols=A", "/api/market", "/api/news", "/api/news/A", "/api/candles/A?interval=1d&range=1Y", "/api/filings/A", "/api/insiders/A", "/api/earnings/A", "/api/analysts/A", "/api/calendar", "/api/user"])
-    assert.equal((await worker.fetch(new Request(`https://x.test${p}`), env)).status, 401, p);
+  for (const p of ["/api/quotes?symbols=A", "/api/market", "/api/news", "/api/news/A", "/api/candles/A?interval=1d&range=1Y", "/api/filings/A", "/api/insiders/A", "/api/earnings/A", "/api/analysts/A", "/api/calendar", "/api/user", "/api/devices", "/api/admin"])
+    assert.equal((await send(env, p)).status, 401, p);
 });
 test("bad input is refused before anything is asked elsewhere", async () => {
   globalThis.fetch = (async () => { throw new Error("should not be called"); }) as typeof fetch;
@@ -61,11 +54,11 @@ test("a changing request must come from the app itself", async () => {
   assert.equal(ask(app, {}), false);
   assert.equal(ask(local, { Origin: "http://localhost:5188", "Sec-Fetch-Site": "same-origin" }), true);
   assert.equal(ask(local, { Origin: "http://localhost.evil.test" }), false);
-  assert.equal((await put({ base: 0, data: me() }, withStore(), { Origin: "https://evil.test" })).status, 403);
+  assert.equal((await put({ base: 0, data: me() }, fresh(), { Origin: "https://evil.test" })).status, 403);
   assert.equal((await call("/logout", { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
 });
 test("pages carry a content policy, and the login page's own styles are allowed", async () => {
-  const page = await call("/"), out = await worker.fetch(new Request("https://x.test/"), env);
+  const page = await call("/"), out = await send(env, "/");
   assert.match(page.headers.get("Content-Security-Policy")!, /script-src 'self'; style-src 'self';/);
   assert.match(page.headers.get("Strict-Transport-Security")!, /max-age/);
   const nonce = /style-src 'nonce-([^']+)'/.exec(out.headers.get("Content-Security-Policy")!)![1];
@@ -73,7 +66,7 @@ test("pages carry a content policy, and the login page's own styles are allowed"
 });
 
 test("saved data: stores, refuses a stale write, and checks the contents", async () => {
-  const e = withStore();
+  const e = fresh();
   assert.deepEqual(await (await call("/api/user", {}, e)).json(), { updatedAt: 0, data: null });
   const first: any = await (await put({ base: 0, data: me({ recent: ["NVDA"] }) }, e)).json();
   assert.ok(first.updatedAt > 0);
@@ -86,11 +79,10 @@ test("saved data: stores, refuses a stale write, and checks the contents", async
   assert.equal((await put("{", e)).status, 400);
   assert.equal((await put(`{"base":${second.updatedAt},"data":${JSON.stringify(me()).slice(0, -1)},"__proto__":{}}}`, e)).status, 400);
   assert.equal((await put({ base: second.updatedAt, data: me({ notes: { A: "x".repeat(500_001) } }) }, e)).status, 413);
-  assert.equal((await call("/api/user")).status, 404);
 });
 test("saved data from a full screen is accepted", async () => {
   const data = me({ screens: [{ id: "a", name: "A", createdAt: 1, sort: { id: "pe", desc: true }, filters: [{ type: "range", id: "pe", min: null, max: 15 }, { type: "text", id: "sector", any: ["Tech"] }, { type: "years", id: "roe", test: "above", than: 0.15, atLeast: 9, of: 10 }] }], holdings: [{ id: "h", symbol: "BRK-B", shares: 1.5, cost: null }], alerts: [{ id: "x", symbol: "NVDA", above: 200, below: null }], notes: { NVDA: "hi" } });
-  assert.equal((await put({ base: 0, data }, withStore())).status, 200);
+  assert.equal((await put({ base: 0, data }, fresh())).status, 200);
 });
 
 test("two devices: additions, deletions and edits all survive", () => {
@@ -159,13 +151,13 @@ test("Finnhub formats: news, calendar, results and analysts", () => {
   assert.deepEqual(toTrend([{ buy: 24, hold: 7, period: "2025-03-01", sell: 0, strongBuy: 13, strongSell: 0, symbol: "AAPL" }, { period: "2025-04-01", buy: 20 }]).map((t) => [t.period, t.buy, t.strongBuy]), [["2025-04-01", 20, 0], ["2025-03-01", 24, 13]]);
 });
 
-test("the app's own store syncs two devices, and works alone when there is no server", async () => {
-  const e = withStore(), devices: Record<string, { store: Map<string, string>; on: Record<string, () => void> }> = {};
+test("the app's own store syncs two devices, and works alone when the server has a problem", async () => {
+  const e = fresh(), devices: Record<string, { store: Map<string, string>; on: Record<string, () => void> }> = {};
   let current = "", online = true;
   const listen = (name: string, f: () => void) => { (devices[current].on[name] ??= f); };
   Object.assign(globalThis, {
     localStorage: { getItem: (k: string) => devices[current].store.get(k) ?? null, setItem: (k: string, v: string) => { devices[current].store.set(k, v); } },
-    addEventListener: listen, document: { hidden: false, addEventListener: listen }, window: globalThis,
+    addEventListener: listen, document: { hidden: false, cookie: "who=owner", addEventListener: listen }, window: globalThis,
   });
   globalThis.fetch = (async (path: string, init: RequestInit = {}) => { if (!online) throw new TypeError("offline"); busy++; try { return await call(path, { ...init, headers: { ...init.headers, "Sec-Fetch-Site": "same-origin" } }, e); } finally { busy--; quiet = Date.now(); } }) as typeof fetch;
   // On a busy machine an answer can take longer, so this also waits until nothing is under way.
@@ -192,8 +184,12 @@ test("the app's own store syncs two devices, and works alone when there is no se
   const again = await open("phone");
   assert.deepEqual(symbols(again), ["AAPL", "MSFT"]);
 
-  delete e.STORE;
+  const { STORE } = e;
+  (e as Partial<Site>).STORE = undefined; // the server has a problem, so everything stays here
   const alone = await open("alone");
   alone.toggleWatched("KO"); await settle(1600);
   assert.deepEqual(symbols(alone), ["KO"]);
+  e.STORE = STORE;
+  devices.alone.on.online(); await settle();
+  assert.deepEqual(symbols(alone).toSorted(), ["AAPL", "KO", "MSFT"]);
 });

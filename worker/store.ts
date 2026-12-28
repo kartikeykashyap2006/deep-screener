@@ -1,5 +1,7 @@
-// Saved data, so the laptop and phone share watchlists and screens. Also keeps parsed SEC filings,
+// Saved data, so the laptop and phone share watchlists and screens. Each person has their own store, one more holds
+// the accounts, and another keeps parsed SEC filings,
 // because reading them again for every visit would be slow and waste requests.
+import { Accounts } from "./accounts.ts";
 import type { Range } from "../shared/types.ts";
 import { Plain } from "./http.ts";
 import { candles, type Env } from "./market.ts";
@@ -44,7 +46,7 @@ export const validUser: Check = (v) => user(v) && safe(v);
 
 const reply = (body: unknown, status = 200) => Response.json(body, { status });
 export class Store {
-  sql: Ctx["storage"]["sql"]; env: Env; keep: Keep;
+  sql: Ctx["storage"]["sql"]; env: Env; keep: Keep; accounts?: Accounts;
   constructor(ctx: Ctx, env: Env) {
     this.env = env;
     const sql = this.sql = ctx.storage.sql;
@@ -60,7 +62,14 @@ export class Store {
     const url = new URL(request.url), ask = url.searchParams, cik = Number(ask.get("cik")), contact = this.env.SEC_CONTACT ?? "";
     try {
       switch (url.pathname) {
-        case "/user": return request.method === "PUT" ? this.save(await request.text()) : reply(this.saved());
+        case "/user":
+          if (request.method === "DELETE") { this.sql.exec("DELETE FROM saved"); return reply({}); }
+          return request.method === "PUT" ? this.save(await request.text()) : reply(this.saved());
+        case "/accounts": {
+          const { what, args } = await request.json() as { what: string; args: Record<string, unknown> };
+          const { status, body } = await (this.accounts ??= new Accounts(this.sql, this.env.APP_PASSWORD!)).handle(what, args);
+          return reply(body, status);
+        }
         case "/filings": return reply(await filings(cik, contact, this.keep));
         case "/insiders": return reply(await insiders(cik, contact, this.keep));
         case "/candles": return reply(await candles(ask.get("symbol")!, "1d", ask.get("range") as Range));

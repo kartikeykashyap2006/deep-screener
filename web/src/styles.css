@@ -58,7 +58,9 @@ table { border-collapse: collapse; width: 100%; }
 .pages a:hover { color: var(--ink); text-decoration: none; } .pages a[aria-current] { color: var(--ink); font-weight: 600; border-color: var(--brand); }
 .more, .sheet { display: contents; } .more > button { display: none; }
 .pages svg { width: 18px; height: 18px; } .pages path, .icon path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
-.icon { display: grid; place-items: center; padding: 6px 9px; margin-left: auto; } .top .icon + form { margin-left: 0; }
+.icon { display: grid; place-items: center; padding: 6px 9px; margin-left: auto; } .top .who + form { margin-left: 0; }
+.who { display: grid; place-items: center; min-width: 40px; min-height: 40px; border-radius: 6px; color: var(--dim); } .who:hover, .who[aria-current] { color: var(--ink); background: var(--raised); } .who path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+.top > .icon { margin-right: -14px; }
 .foot { max-width: 1400px; margin: auto; padding: 20px 16px 40px; border-top: 1px solid var(--line); }
 .star { min-height: 36px; padding: 6px; border: 0; background: none; line-height: 0; } .star path { fill: none; stroke: var(--dim); stroke-width: 1.7; stroke-linejoin: round; } .star[aria-pressed="true"] path { fill: var(--brand); stroke: var(--brand); }
 .spark { flex: none; } .spark path { fill: none; stroke-width: 1.6; stroke-linejoin: round; } .spark.rise path { stroke: var(--up); } .spark.fall path { stroke: var(--down); }
@@ -102,6 +104,8 @@ svg { display: block; touch-action: pan-y; overflow: visible; } svg text { fill:
 .statement tbody tr:hover td { background: var(--raised); }
 
 @media (max-width: 640px) {
+  /* Logging out is on the devices page, one tap away. */
+  .top form { display: none; } .top > .icon { margin-right: 0; } .who { min-width: 44px; min-height: 44px; }
   .top { flex-wrap: wrap; gap: 10px; } .search { order: 3; flex: 1 0 100%; } .search input { font-size: 16px; } main { padding-top: 18px; }
   /* The page links become a bar at the bottom, within thumb reach. */
   .pages { position: fixed; z-index: 15; inset: auto 0 0; padding: 0 4px env(safe-area-inset-bottom); background: var(--bg); border-top: 1px solid var(--line); border-bottom: 0; }

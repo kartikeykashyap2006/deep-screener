@@ -6,7 +6,7 @@ import { cached, getJson, Plain } from "./http.ts";
 export type Env = {
   APP_PASSWORD?: string; FINNHUB_KEY?: string; SEC_CONTACT?: string; ASSETS: { fetch(r: Request | string): Promise<Response> };
   LOGIN_LIMIT?: { limit(o: { key: string }): Promise<{ success: boolean }> };
-  /** The saved-data store (see store.ts). Optional, so everything else works without it. */
+  /** Accounts and saved data (see store.ts). Without it the Worker only says it's missing. */
   STORE?: { idFromName(name: string): unknown; get(id: any): { fetch(url: string, init?: RequestInit): Promise<Response> } };
 };
 
