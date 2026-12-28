@@ -75,3 +75,9 @@ rect.stk-band { fill: var(--brand); opacity: 0.12; } .stk-middle { stroke: var(-
 .stk-about dt { color: var(--dim); font-size: 0.875rem; } .stk-about dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: left; } .stk-parts-open { padding: 0 0 12px; } .stk-parts-open > p { margin: 0 0 4px; }
 .stk-asks { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 12px 0; } .stk-asks > div { display: grid; gap: 4px; }
 .stk-tab > h3, .etf-page .stk-tab > h3 { margin-top: 24px; }
+.own-head { margin: 24px 0 4px; } .own-new { font-weight: 600; }
+.own-table { width: 100%; border-collapse: collapse; } .own-table th, .own-table td { padding: 8px 0 8px 14px; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; white-space: nowrap; }
+.own-table tr > :first-child { padding-left: 0; text-align: left; white-space: normal; } .own-table thead th { color: var(--dim); font-size: 0.875rem; }
+.own-table th i { display: block; height: 4px; margin-top: 5px; border-radius: 2px; background: var(--raised); } .own-table th i i { min-width: 2px; margin: 0; background: var(--brand); }
+.own-table tbody a { display: inline-block; min-height: 24px; }
+@media (max-width: 640px) { .own-table .wide { display: none; } }

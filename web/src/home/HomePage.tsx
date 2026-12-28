@@ -122,7 +122,7 @@ function Watched({ symbols, data }: { symbols: string[]; data?: ScreenerData }) 
 
 function Coming({ data, watched }: { data: ScreenerData; watched: string[] }) {
   const now = today(), week = currentWeek(now), { data: events, loading, source } = useSource<EarningsEvent[]>(`/api/calendar?from=${week}&to=${addDays(week, 6)}`, 900_000);
-  const expected = useExpected(data, now, watched, !loading && !events), mine = new Set(watched);
+  const expected = useExpected(data, now, !loading && !events), mine = new Set(watched);
   if (loading) return <Part title="Earnings this week"><div className="home-wait home-block" /></Part>;
   if (events) {
     const list = events.filter((e) => e.date >= now).map((e) => { const i = indexOf(data, e.symbol); return { ...e, cap: i < 0 ? null : valueOf(data, "marketCap", i), label: i < 0 ? e.name ?? "" : data.name[i], known: i >= 0 }; })
@@ -134,10 +134,10 @@ function Coming({ data, watched }: { data: ScreenerData; watched: string[] }) {
       </Part>
     );
   }
-  const own = expected.filter((e) => mine.has(e.symbol)).sort((a, b) => a.date.localeCompare(b.date)), next = expected.filter((e) => (e.cap ?? 0) >= LARGE && !mine.has(e.symbol));
+  const own = expected.filter((e) => mine.has(e.symbol)).sort((a, b) => a.date.localeCompare(b.date)), next = expected.filter((e) => (e.cap ?? 0) >= LARGE && !mine.has(e.symbol) && e.date >= now).sort((a, b) => a.date.localeCompare(b.date) || (b.cap ?? 0) - (a.cap ?? 0));
   const list = [...own.slice(0, 5), ...next].slice(0, 7).sort((a, b) => a.date.localeCompare(b.date));
   return (
-    <Part title="Next earnings, estimated" more={["/calendar", "Open the calendar"]} note="Confirmed dates aren't available here, so these are estimates that can be two weeks or more off.">
+    <Part title="Next earnings, estimated" more={["/calendar", "Open the calendar"]} note="Confirmed dates aren't available here, so these are estimates from when each company reported a year ago. Most are right to within a week.">
       {list.length ? <ul className="home-list">{list.map((e) => <li key={e.symbol}><Link className="home-row" to={`/stock/${e.symbol}`}><b>{e.symbol}</b><span className="home-who">{e.name}</span><span className="dim small">around {dayName(e.date, "short").replace(/^\w+, /, "")}</span></Link></li>)}</ul>
         : <p className="dim">No large companies are expected to report soon.</p>}
     </Part>

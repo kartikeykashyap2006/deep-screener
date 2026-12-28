@@ -2,25 +2,28 @@
 import { OWN_TAGS, ownLabels } from "./ownlabels.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import type { Company, Table, Value } from "../shared/types.ts";
+import type { Company, InsiderBuy, Table, Value } from "../shared/types.ts";
 import { fillFromClasses } from "./classes.ts";
-import { aboutOf } from "./about.ts";
+import { aboutOf, wordsIn } from "./about.ts";
 import { partShares, partsOf } from "./segments.ts";
 import { mergeFacts, parseInstance, sumClasses, type ClassFact } from "./instance.ts";
 import { computeMetrics, ODD_VALUE, type Bar, type Output } from "./metrics.ts";
 import { ownSplits } from "./ifrs.ts";
 import { fixScales } from "./scales.ts";
-import { tidyName } from "./names.ts";
+import { companyName } from "./names.ts";
 import { PREDECESSORS } from "./predecessors.ts";
 import { readGz, readPrices } from "./prices.ts";
 import { countryOf, placeOf } from "./sectors.ts";
+import { dealsOf, insiderSummary, pricesThen, valued } from "./insiders.ts";
+import { ownersFor, ownerValues } from "./owners.ts";
+import { nextResults } from "./results.ts";
 import { shortsOf, shortValues } from "./shorts.ts";
 import { buildStatements, countedOn, currentShares, type Facts, type Split } from "./statements.ts";
 
 export const RAW = "data/raw";
 export type Listed = { cik: number; name: string; symbol: string; exchange: string; aliases: string[]; sic: string; industry: string; form?: string };
 type Built = { annual: Table; quarterly: Table; ttm: Table; shares: Value; currency?: string; usdRate?: Value; adrRatio?: Value; notes?: string[]; rebased?: number; grew?: Record<string, number> };
-export type Result = Output & { company: Company; latest: string };
+export type Result = Output & { company: Company; insiderBuys: InsiderBuy[]; latest: string };
 /** A company we can't show, with the kind of reason. */
 export class Skip extends Error {}
 
@@ -161,7 +164,7 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
       else t.rows[k] = row;
     }
   }
-  const name = tidyName(c.name), { sector, industry } = placeOf(c.symbol, c.sic, c.name), abroad = built.currency !== undefined && built.currency !== "USD";
+  const name = companyName(c.symbol, c.name, wordsIn(c.cik)), { sector, industry } = placeOf(c.symbol, c.sic, c.name), abroad = built.currency !== undefined && built.currency !== "USD";
   const company: Company = {
     symbol: c.symbol, name, exchange: c.exchange, industry, cik: c.cik, aliases: c.aliases, shares: built.shares, annual, quarterly, ttm,
     sector, country: countryOf(submission, form), form,
@@ -177,8 +180,12 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   Object.assign(out.values, partShares(company.parts));
   company.about = aboutOf(c.cik, c.name, c.symbol, out.values.revenue ?? null);
   company.shorts = shortsOf([c.symbol, ...c.aliases], prices.splits);
-  const { marketCap, price } = out.values;
-  Object.assign(out.values, shortValues(company.shorts, marketCap && price ? marketCap / price : null));
+  company.owners = ownersFor(c.cik);
+  if (submission?.filings?.recent) company.results = nextResults(submission.filings.recent, today);
+  const deals = dealsOf(c.cik), inside = deals && insiderSummary(valued(deals, pricesThen(prices.monthly, prices.splits), built.adrRatio ?? 1), today);
+  if (inside) { Object.assign(out.values, inside.values); company.insiderYears = inside.years; }
+  const { marketCap, price } = out.values, total = marketCap && price ? marketCap / price : null;
+  Object.assign(out.values, shortValues(company.shorts, total), ownerValues(company.owners, total));
   const staff = company.about?.staff ?? null, sales = out.values.revenue ?? null;
   Object.assign(out.values, { staff, salesPerStaff: staff && staff >= 10 && sales ? sales / staff : null });
   company.latest = Object.fromEntries((["revenueGrowth", "epsGrowth", "roe", "roa", "roic"] as const).map((k) => [k, out.values[k] ?? null]));
@@ -189,5 +196,5 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
     return four?.length === 4 && year != null && four.every((v) => v !== null) && Math.abs(four.reduce<number>((x, v) => x + v!, 0) - year) > Math.max(0.05 * size, 0.1 * Math.abs(year));
   })) (company.notes ??= []).push("The last four quarters don't add up to the 12-month figures, because the company restated earlier periods, for example after a merger. Compare the two with care.");
   if (out.notes.includes(ODD_VALUE)) (company.notes ??= []).push("The share count and the price don't fit together, so market value and the ratios built on it are left out.");
-  return { ...out, company, latest: [annual.ends.at(-1), quarterly.ends.at(-1), ttm.ends[0]].filter(Boolean).sort().at(-1) ?? "" };
+  return { ...out, company, insiderBuys: inside?.recent ?? [], latest: [annual.ends.at(-1), quarterly.ends.at(-1), ttm.ends[0]].filter(Boolean).sort().at(-1) ?? "" };
 }

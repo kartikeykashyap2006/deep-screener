@@ -8,7 +8,7 @@ export type Metric = {
   /** Quick choices for the filter: [label, min, max]. */
   presets?: [string, number | null, number | null][];
 };
-export const GROUPS = ["Size", "Valuation", "Growth", "Profitability", "Financial health", "Dividends", "Track record", "Price performance", "Technical"] as const;
+export const GROUPS = ["Size", "Valuation", "Growth", "Profitability", "Financial health", "Dividends", "Track record", "Price performance", "Technical", "Ownership"] as const;
 export type Group = (typeof GROUPS)[number];
 
 const over = (...v: number[]): Metric["presets"] => v.map((n) => [`Over ${pc(n)}`, n, null]);
@@ -134,9 +134,15 @@ export const METRICS: Metric[] = [
   m("Technical", "avgVolume", "Average daily volume", "Avg vol.", "volume", "Shares traded on a typical day over three months.", undefined, [["Over 100K", 1e5, null], ["Over 1M", 1e6, null]]),
   m("Technical", "avgValueTraded", "Average daily value traded", "Value/day", "money", "Dollars of shares traded on a typical day over three months. Low values can make a share harder to buy or sell.", undefined, [["Over $1M", 1e6, null], ["Over $10M", 1e7, null], ["Over $100M", 1e8, null]]),
   m("Technical", "relVolume", "Volume vs normal", "Rel. vol.", "ratio", "Latest day's trading compared with its average. 2 means twice as busy as usual.", undefined, [["Over 1.5", 1.5, null], ["Over 3", 3, null]]),
-  m("Technical", "shortShare", "Shares sold short", "Short", "percent", "The share of the company's stock that has been borrowed and sold by people who expect the price to fall. From FINRA's count, taken twice a month and published about two weeks later.", undefined, [["Over 10%", 0.1, null], ["Over 5%", 0.05, null], ["Under 2%", null, 0.02]]),
-  m("Technical", "shortCover", "Days to cover short sales", "Days to cover", "ratio", "How many days of usual trading it would take to buy back every share sold short. A high number means a crowded bet that takes long to undo.", undefined, [["Over 5", 5, null], ["Over 10", 10, null]]),
-  m("Technical", "shortChange", "Change in short sales", "Short chg", "percent", "How much the number of shares sold short rose or fell since the count two weeks before.", undefined, [["Up over 20%", 0.2, null], ["Down over 20%", null, -0.2]]),
+  m("Ownership", "bigShare", "Held by big investors", "Big inv.", "percent", "The share of the company held by investors with at least $100 million in US stocks, who must report what they own to the SEC each quarter. It can pass 100% because borrowed shares are counted twice.", undefined, [["Over 80%", 0.8, null], ["Over 50%", 0.5, null], ["Under 20%", null, 0.2]]),
+  m("Ownership", "bigCount", "Number of big investors", "Investors", "count", "How many big investors reported owning shares at the end of the latest quarter.", undefined, [["Over 500", 500, null], ["Under 50", null, 50]]),
+  m("Ownership", "bigChange", "Change in big investors' shares", "Big inv. chg", "percent", "How much the number of shares held by big investors rose or fell in the latest quarter, counting only those that reported both times.", undefined, [["Up over 5%", 0.05, null], ["Down over 5%", null, -0.05]]),
+  m("Ownership", "insiderBuys", "Bought by insiders, 6 months", "Ins. bought", "money", "Shares that the company's own leaders and directors bought on the open market in the last six months.", undefined, [["Over $100K", 1e5, null], ["Over $1M", 1e6, null]]),
+  m("Ownership", "insiderBuyers", "Insiders who bought, 6 months", "Ins. buyers", "count", "How many of its leaders and directors bought shares on the open market in the last six months.", undefined, least(1, 3, 5)),
+  m("Ownership", "insiderSells", "Sold by insiders, 6 months", "Ins. sold", "money", "Shares that leaders and directors sold on the open market in the last six months. People sell for many reasons, such as tax.", undefined, [["None", null, 0], ["Over $10M", 1e7, null]]),
+  m("Ownership", "shortShare", "Shares sold short", "Short", "percent", "The share of the company's stock that has been borrowed and sold by people who expect the price to fall. From FINRA's count, taken twice a month and published about two weeks later.", undefined, [["Over 10%", 0.1, null], ["Over 5%", 0.05, null], ["Under 2%", null, 0.02]]),
+  m("Ownership", "shortCover", "Days to cover short sales", "Days to cover", "ratio", "How many days of usual trading it would take to buy back every share sold short. A high number means a crowded bet that takes long to undo.", undefined, [["Over 5", 5, null], ["Over 10", 10, null]]),
+  m("Ownership", "shortChange", "Change in short sales", "Short chg", "percent", "How much the number of shares sold short rose or fell since the count two weeks before.", undefined, [["Up over 20%", 0.2, null], ["Down over 20%", null, -0.2]]),
 ];
 export const METRIC: Record<string, Metric> = Object.fromEntries(METRICS.map((x) => [x.id, x]));
 

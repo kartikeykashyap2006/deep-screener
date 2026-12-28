@@ -5,6 +5,7 @@ import { useJson } from "./data.ts";
 import { date, fixed, NONE, percent, short } from "./format.ts";
 import { beta, ttmGrowth } from "./lines.ts";
 import { Link } from "./nav.tsx";
+import { nextExpected } from "./market/dates.ts";
 import { valueOf } from "./screenerData.ts";
 import { today as figuresNow, type Multiple } from "./stock/calc.ts";
 import { yearly } from "./stock/checks.ts";
@@ -20,6 +21,8 @@ export function Overview({ company, price }: { company: Company; price?: number 
   const basics = useBasics(company), { c, chart, dividends } = basics, usual = useUsual(basics), sector = useSector(company);
   // The screener's figure first, so both pages show the same one.
   const screened = sector.data && sector.row >= 0 ? valueOf(sector.data, "beta", sector.row) : null;
+  const nextDay = nextExpected(company.results?.join(" "), new Date().toISOString().slice(0, 10));
+  const owned = sector.data && sector.row >= 0 ? valueOf(sector.data, "bigShare", sector.row) : null;
   const shorted = sector.data && sector.row >= 0 ? valueOf(sector.data, "shortShare", sector.row) : null;
   const risk = useMemo(() => screened ?? (five && market ? beta(five.points, market.points) : null), [screened, five, market]);
   const table = useMemo(() => yearly(c), [c]);
@@ -59,7 +62,9 @@ export function Overview({ company, price }: { company: Company; price?: number 
     ["Dividends (12 mo)", "Regular dividends on one share over the last 12 months, and as a share of today's price.", !dividends ? NONE : dividends.paid12 ? `$${fixed(dividends.paid12)} (${percent(now.dividendYield)})` : "None", dividends?.paid12 ? beside(usual.dividendYield?.median, "dividendYield", (v) => percent(v)) : null],
     ["Latest dividend", "The most recent payment, by ex-dividend date. You had to own the share before that day to get it.", dividends?.last ? `$${fixed(dividends.last[1], dividends.last[1] < 0.1 ? 3 : 2)} on ${date(new Date(dividends.last[0] * 1000).toISOString().slice(0, 10))}` : NONE],
     ["Shares outstanding", helpFor("sharesOutstanding"), short(c.shares)],
+    ["Held by big investors", helpFor("bigShare"), owned === null ? NONE : <Link to={`/stock/${company.symbol}/insiders`}>{percent(owned, 0)}</Link>, beside(null, "bigShare", (v) => percent(v, 0))],
     ["Shares sold short", helpFor("shortShare"), shorted === null ? NONE : <Link to={`/stock/${company.symbol}/insiders`}>{percent(shorted, 1)}</Link>, beside(null, "shortShare", (v) => percent(v, 1))],
+    ...(nextDay ? [["Next results, estimate", "Worked out from the day the company reported a year ago, so it can be a week off. The Earnings tab says more.", <Link to={`/stock/${company.symbol}/earnings`}>{date(nextDay.date)}</Link>] as Row] : []),
     ["Financials up to", "The end of the latest period the company has reported.", company.ttm.ends[0] ? date(company.ttm.ends[0]) : NONE],
   ];
   const stats = (rows: Row[]) => <dl>{rows.map(([k, help, v, extra]) => <div key={k}><dt><Term help={help}>{k}</Term></dt><dd>{v}</dd>{extra && <dd className="stk-usual">{extra}</dd>}</div>)}</dl>;

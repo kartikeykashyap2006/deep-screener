@@ -29,8 +29,8 @@ export function estimateReport(updated: string | undefined, now: string, wait: n
   return daysBetween(date, now) > 14 ? null : { date, quarter };
 }
 
-/** Next results date from when a company reported a year ago. Companies tend to keep to the same week. */
-export function sameWeekLastYear(reported: string[], now: string): string | null {
-  const latest = reported.reduce((a, b) => (b > a ? b : a), "");
-  return reported.map((d) => weekday(addDays(d, 364))).filter((d) => d >= now && daysBetween(latest, d) > 40).sort()[0] ?? null;
+/** The first of the days to expect that isn't well past, from "2027-01-12b 2027-04-13b". */
+export function nextExpected(results: string | undefined, now: string): { date: string; when: "before" | "after" | "" } | null {
+  const next = (results ?? "").split(" ").find((r) => isDate(r.slice(0, 10)) && daysBetween(r.slice(0, 10), now) <= 7);
+  return next ? { date: next.slice(0, 10), when: next[10] === "b" ? "before" : next[10] === "a" ? "after" : "" } : null;
 }

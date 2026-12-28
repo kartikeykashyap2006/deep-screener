@@ -1,0 +1,6 @@
+.inv-line { margin-bottom: 12px; } .inv-foot { margin-top: 24px; max-width: 90ch; } .inv-part { margin-top: 32px; }
+.inv-cards { display: grid; gap: 14px; margin: 16px 0 0; padding: 0; list-style: none; } .inv-cards h2 { margin: 0; font-size: 1.05rem; } .inv-cards p { margin: 0 0 6px; } .inv-top { color: var(--dim); }
+@media (min-width: 620px) { .inv-cards { grid-template-columns: 1fr 1fr; } } @media (min-width: 1000px) { .inv-cards { grid-template-columns: repeat(3, 1fr); } }
+
+.inv-views { display: flex; gap: 8px; margin: 0 0 14px; } .inv-views a { min-height: 40px; display: inline-flex; align-items: center; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); } .inv-views a[aria-current] { border-color: var(--brand); background: var(--tint); font-weight: 600; } .inv-views a:hover { text-decoration: none; background: var(--raised); }
+.inv-buys { margin: 8px 0 16px; padding: 0; list-style: none; } .inv-buys > li { padding: 14px 0; border-bottom: 1px solid var(--line); } .inv-buys h2 { margin: 0; font-size: 1.05rem; } .inv-buys p { margin: 2px 0 6px; } .inv-buys ul { margin: 0; padding: 0; list-style: none; font-size: 0.9rem; } .inv-buys ul li { padding: 3px 0; } .inv-who { display: flex; align-items: center; gap: 6px; } .inv-who a { color: var(--ink); } .inv-who b { color: var(--brand); }

@@ -14,7 +14,7 @@ const GRADES = [["strongBuy", "Strong buy", "lv-k1"], ["buy", "Buy", "lv-k2"], [
 
 function Next({ company, reports, filings }: { company: Company; reports?: Report[]; filings?: FilingRow[] }) {
   const today = TODAY(), known = reports?.find((r) => r.date >= today && r.epsActual === null);
-  const guess = useMemo(() => (known || !filings ? null : guessNext(company.quarterly.ends, filings, today)), [known, filings, company]);
+  const guess = useMemo(() => (known || !filings ? null : guessNext(company.results, filings, today)), [known, filings, company]);
   const days = (iso: string) => { const n = Math.round((Date.parse(iso) - Date.parse(today)) / 864e5); return n < 0 ? "Expected any day" : n === 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`; };
   return (
     <section>
@@ -23,8 +23,8 @@ function Next({ company, reports, filings }: { company: Company; reports?: Repor
         <p className="lv-big">{date(known.date)}</p>
         <p className="dim">{days(known.date)}{known.when && `, ${known.when} the market ${known.when === "before" ? "opens" : "closes"}`}. Companies can still move this date.{known.epsEstimate !== null && ` Analysts expect earnings of ${fixed(known.epsEstimate)} per share.`}</p>
       </> : guess ? <>
-        <p className="lv-big">Around {date(guess)}</p>
-        <p className="dim">{days(guess)}. This is our estimate from when {company.name} reported a year earlier, not an announced date.</p>
+        <p className="lv-big">Around {date(guess.day)}</p>
+        <p className="dim">{days(guess.day)}{guess.when && `, usually ${guess.when}`}. This is our estimate from when {company.name} reported a year earlier, not an announced date.</p>
       </> : <p className="notice">No date is known yet.</p>}
     </section>
   );

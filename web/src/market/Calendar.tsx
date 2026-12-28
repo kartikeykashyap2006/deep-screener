@@ -34,7 +34,7 @@ export default function Calendar() {
       {show === "mine" && !mine.size ? <p className="notice">Your watchlist is empty. Use the star next to a company's name to add it, or choose Large.</p>
         : events ? <Confirmed key={week} events={events} data={data} week={week} first={first} now={now} keep={keep} setWeek={(w) => set({ week: w === first ? null : w })} source={source} />
         : loading ? <Loading what="Loading the calendar…" />
-        : data ? <Estimated data={data} now={now} first={first} week={week} keep={keep} watched={watched} setWeek={(w) => set({ week: w === first ? null : w })} why={reason ?? error} />
+        : data ? <Estimated data={data} now={now} first={first} week={week} keep={keep} setWeek={(w) => set({ week: w === first ? null : w })} why={reason ?? error} />
         : <Loading what="Loading companies…" />}
     </div>
   );
@@ -116,8 +116,8 @@ const Company = ({ symbol, name, linked }: { symbol: string; name: string; linke
   ? <Link className="cal-who" to={`/stock/${symbol}`}><b>{symbol}</b><span>{name}</span></Link>
   : <span className="cal-who"><b>{symbol}</b><span className="dim">{name || "Not in our list yet"}</span></span>;
 
-function Estimated({ data, now, first, week, keep, watched, setWeek, why }: { data: ScreenerData; now: string; first: string; week: string; keep: (s: string, cap: number | null) => boolean; watched: string[]; setWeek: (w: string) => void; why?: string }) {
-  const expected = useExpected(data, now, watched), [more, setMore] = useState(60);
+function Estimated({ data, now, first, week, keep, setWeek, why }: { data: ScreenerData; now: string; first: string; week: string; keep: (s: string, cap: number | null) => boolean; setWeek: (w: string) => void; why?: string }) {
+  const expected = useExpected(data, now), [more, setMore] = useState(60);
   const shown = expected.filter((e) => keep(e.symbol, e.cap));
   const weeks = Array.from({ length: 10 }, (_, i) => addDays(first, i * 7)), count = new Map<string, number>();
   for (const e of shown) { const w = e.date < first ? first : monday(e.date); count.set(w, (count.get(w) ?? 0) + 1); }
@@ -126,23 +126,23 @@ function Estimated({ data, now, first, week, keep, watched, setWeek, why }: { da
   // On a phone the strip scrolls sideways, so bring the open week into view without moving the page.
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => { const on = strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]'); if (on) strip.current!.scrollLeft = on.offsetLeft - strip.current!.offsetLeft - 90; }, [at]);
-  const list = shown.filter((e) => (e.date < first ? first : monday(e.date)) === at), top = list.slice(0, more);
-  const groups = [{ title: "From when each company reported a year ago", part: top.filter((e) => e.past) }, ...[...new Set(top.flatMap((e) => e.quarter ?? []))].sort().map((q) => ({ title: `Quarter ending ${date(q)}`, part: top.filter((e) => !e.past && e.quarter === q) }))].filter((g) => g.part.length);
+  const list = shown.filter((e) => (e.date < first ? first : monday(e.date)) === at).sort((a, b) => Number(!!b.past) - Number(!!a.past) || (a.past ? a.date.localeCompare(b.date) : 0) || (b.cap ?? 0) - (a.cap ?? 0)), top = list.slice(0, more);
+  const groups = [...new Set(top.map((e) => (e.past ? e.date : "")))].map((day) => ({ title: day ? `About ${dayName(day)}` : "Some time around this week", part: top.filter((e) => (e.past ? e.date : "") === day) }));
   return (
     <>
-      <div className="cal-note"><b>Estimated weeks, not confirmed dates.</b> They can be two weeks or more off.{why ? " Confirmed dates aren't available here." : ""}
-        <details><summary>How these are worked out</summary>Companies on your watchlist are placed by when they reported a year ago. For the rest, we take the end of the next quarter and add the month or so that companies usually need.</details>
+      <div className="cal-note"><b>Estimated dates, not confirmed ones.</b> About half are right to the day and most to within a week.{why ? " Confirmed dates aren't available here." : ""}
+        <details><summary>How these are worked out</summary>Most companies report on the same weekday of the same week each year, so we add 52 weeks to the day each one announced the same quarter a year ago. Tried on 4,770 announcements in 2026, that gave the right day for 53% and was at most a week off for 96%. Where no earlier date is known, mostly for foreign companies, we take the end of the next quarter and add the month or so that companies usually need. Those can be weeks off.</details>
       </div>
       <div className="cal-strip cal-weeks" role="group" aria-label="Weeks" ref={strip}>
         {weeks.map((w) => <button key={w} type="button" aria-pressed={w === at} onClick={() => setWeek(w)}><span>{dayName(w, "short").replace(/^\w+, /, "")}</span><b>{count.get(w) ?? 0}</b><small>{w === first ? "this week" : "estimated"}</small></button>)}
       </div>
       {!list.length ? <p className="notice">No results expected around the week of {date(at)} for the companies you're showing.</p> : (
         <section className="cal-day">
-          <h2>Around the week of {date(at)} <span className="dim">estimated</span></h2>
+          <h2>Week of {date(at)} <span className="dim">estimated</span></h2>
           {groups.map(({ title, part }) => (
             <div key={title}>
               <h3>{title}</h3>
-              <ul className="cal-list">{part.map((e) => <li key={e.symbol}><Star symbol={e.symbol} /><Company symbol={e.symbol} name={e.name} linked />{e.past && <span className="cal-num dim">about {dayName(e.date, "short")}</span>}<span className="cal-cap">{short(e.cap, "$")}</span></li>)}</ul>
+              <ul className="cal-list">{part.map((e) => <li key={e.symbol}><Star symbol={e.symbol} /><Company symbol={e.symbol} name={e.name} linked /><span className="cal-num dim">{e.when === "before" ? "before open" : e.when === "after" ? "after close" : ""}</span><span className="cal-cap">{short(e.cap, "$")}</span></li>)}</ul>
             </div>
           ))}
           {list.length > more && <button type="button" onClick={() => setMore((n) => n + 60)}>Show more ({list.length - more} left)</button>}

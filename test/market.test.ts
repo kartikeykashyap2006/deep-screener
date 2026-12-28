@@ -3,7 +3,7 @@ import test from "node:test";
 import type { IndexEntry } from "../shared/types.ts";
 import { METRIC, METRICS } from "../shared/metrics.ts";
 import { FORMULAS } from "../web/src/learn/formulas.ts";
-import { estimateReport, currentWeek, monday, nextQuarterEnd, sameWeekLastYear } from "../web/src/market/dates.ts";
+import { estimateReport, currentWeek, monday, nextExpected, nextQuarterEnd } from "../web/src/market/dates.ts";
 import { shade, SHADES, together } from "../web/src/market/heat.ts";
 import { match, typos } from "../web/src/market/match.ts";
 import { nest, squarify } from "../web/src/market/treemap.ts";
@@ -77,9 +77,10 @@ test("next results are estimated from the last period, or left out when that's o
   assert.deepEqual(estimateReport("2026-09-30", "2026-12-28", 30), { date: "2027-02-01", quarter: "2026-12-31" });
   assert.equal(estimateReport("2026-03-31", "2026-12-28", 30), null); assert.equal(estimateReport(undefined, "2026-12-28", 30), null); assert.equal(estimateReport("", "2026-12-28", 30), null);
 });
-test("last year's dates give this year's week", () => {
-  assert.equal(sameWeekLastYear(["2026-10-29", "2026-07-30", "2026-04-30", "2026-01-29", "2025-10-30"], "2026-12-28"), "2027-01-28");
-  assert.equal(sameWeekLastYear([], "2026-12-28"), null);
+test("the next expected day is the first one that isn't well past", () => {
+  assert.deepEqual(nextExpected("2027-01-12b 2027-04-13a", "2026-12-28"), { date: "2027-01-12", when: "before" });
+  assert.deepEqual(nextExpected("2027-01-12b 2027-04-13a", "2027-01-25"), { date: "2027-04-13", when: "after" });
+  assert.equal(nextExpected("", "2026-12-28"), null); assert.equal(nextExpected(undefined, "2026-12-28"), null);
 });
 
 test("every number in the screener has a formula and an example, and none are left over", () => {

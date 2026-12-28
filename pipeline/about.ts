@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { About } from "../shared/types.ts";
-import { tidyName } from "./names.ts";
+import { companyName } from "./names.ts";
 
 const RAW = "data/raw", DIR = `${RAW}/about`;
 const gz = (file: string) => gunzipSync(readFileSync(file)).toString();
@@ -55,6 +55,8 @@ export function openingOf(text: string, name: string, symbol = ""): Pick<Opening
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Matches a name in capitals or not. Written out letter by letter, as (?i:…) at times stops ignoring case in a long run of Node 25. */
+const anyCase = (s: string) => escape(s).replace(/\\?./gs, (c) => (c.length === 1 && c.toLowerCase() !== c.toUpperCase() ? `[${c.toLowerCase()}${c.toUpperCase()}]` : c));
 /** "Coca-Cola" for "The Coca-Cola Company", enough to know the company by in a sentence. */
 export const shortName = (name: string) => name.replace(/^the /i, "").replace(/[,.]? (?:inc|corp|corporation|company|co|ltd|limited|plc|holdings?|group|n\.?v|s\.?a|ag|se|lp|l\.p|llc|trust|bancorp|international|technologies|cl(?:ass)? [a-c])\b.*$/i, "").trim();
 const DOES = "(?:is|are) (?:a|an|the|one of|among|engaged|principally|primarily|focused|in the|America|North America|Europe|Latin America)|(?:primarily |principally |currently |mainly |now )?(?:operates?|provides?|designs?|develops?|manufactures?|owns?|offers?|engages?|delivers?|sells?|makes?|produces?|builds?|invests?|creates?|connects?|helps?|enables?|empowers?|serves?|supplies|supply|markets?|distributes?|discovers?|explores?|leases?|acquires?|transports?|franchises?)|have approximately [\\d,]+ employees";
@@ -65,7 +67,7 @@ export function namesOf(name: string, symbol = "", text = ""): string[] {
   const word = first.split(/[ ,]/)[0];
   return [...new Set([first, ...(word.length > 3 ? [word] : []), ...(symbol.length > 1 ? [symbol] : []), ...given.map((n) => n.replace(/^the /i, ""))])];
 }
-const SELF = (names: string[]) => { const known = `(?:The )?(?i:${names.map(escape).join("|")})`; return new RegExp(`^(?:At |As )?(?:${known}(?![a-z])(?:,? (?:Inc|Corp|Corporation|Company|Companies|Co|Ltd|Limited|plc|PLC|Holdings?|Group|N\\.?V|S\\.?A|AG|SE|L\\.?P|LLC|L\\.L\\.C|Trust|Bancorp|International|Incorporated|Partners|Technologies|and Company|& Co|S\\.p\\.A|ASA|A/S|AB|Oyj)\\.?){0,4}[\u00ae\u2122*\\d]?(?: and (?:its|our) (?:[a-z-]+ ){0,2}subsidiaries)?(?:, an? [^,]{3,70}(?:corporation|company)[^,]{0,40}(?=,))?|We|The (?:Company|Group|Firm|Corporation|Bank|Trust|Partnership|Fund)|Our (?:company|business)|(?:${known}[\u2019']s\\W{0,2}|Our|The (?:Company|Group)[\u2019']s) (?:principal|primary|main|core) (?:business|activity|activities|operations)),? (?:\\([^)]{2,300}\\),? )?(?:(?:together with|along with|through|and) (?:its|our) [^,]{3,60}, )?(?:${DOES})\\b`); };
+const SELF = (names: string[]) => { const known = `(?:The )?(?:${names.map(anyCase).join("|")})`; return new RegExp(`^(?:At |As )?(?:${known}(?![a-z])(?:,? (?:Inc|Corp|Corporation|Company|Companies|Co|Ltd|Limited|plc|PLC|Holdings?|Group|N\\.?V|S\\.?A|AG|SE|L\\.?P|LLC|L\\.L\\.C|Trust|Bancorp|International|Incorporated|Partners|Technologies|and Company|& Co|S\\.p\\.A|ASA|A/S|AB|Oyj)\\.?){0,4}[\u00ae\u2122*\\d]?(?: and (?:its|our) (?:[a-z-]+ ){0,2}subsidiaries)?(?:, an? [^,]{3,70}(?:corporation|company)[^,]{0,40}(?=,))?|We|The (?:Company|Group|Firm|Corporation|Bank|Trust|Partnership|Fund)|Our (?:company|business)|(?:${known}[\u2019']s\\W{0,2}|Our|The (?:Company|Group)[\u2019']s) (?:principal|primary|main|core) (?:business|activity|activities|operations)),? (?:\\([^)]{2,300}\\),? )?(?:(?:together with|along with|through|and) (?:its|our) [^,]{3,60}, )?(?:${DOES})\\b`); };
 const LEGAL = /incorporated (?:in|under|on)|was (?:formed|founded|established|incorporated|organized)|exempted company|registered (?:number|office|address)|telephone|principal (?:executive )?offices?|stock exchange|nasdaq|ticker|fiscal year|annual report|this (?:report|form)|forward.looking|refer(?:s|red)? to|subject to|not (?:a|an) |shell company|smaller reporting|emerging growth company|accelerated filer|internal control|risk|exposed|lawsuit|material(?:ly)? advers|dividends? (?:on|to)|estimates? (?:and|of)|consolidated financial|accounting|believes?|tax(?:ed|able)? (?:as|purposes)|elect(?:ed)? to|website|trademark|equal opportunity|compet(?:e|itive) (?:in|for)|committed to|party to|holding company (?:with no|whose)|dependent|licensee|initial member|issuer|party to|hybrid work|majority.owned|culture|employees|reportable segments|reputation|\balso\b|training|personnel|benefits|associates|talent|lessee|member of the|successor|Exchange Act|ultimate parent|beneficiar|focused on (?:identifying|building|key growth)|wholly.owned subsidiary|required|seasonal|headquarters|headquartered in [^.]*\.$/i;
 /** Words that name a trade. A sentence without one says little about what a company does. */
 const TRADE = /\b(?:provider|manufactur\w+|retail\w*|brewer|bank\w*|bio\w+|pharma\w+|therap\w+|medicines?|drugs?|vaccines?|platforms?|software|cloud|computing|computers?|internet|online|commerce|marketplace|e-?commerce|network\w*|cyber\w*|data|analytics|technolog(?:y|ies)|solutions|services|products|insur\w+|reinsur\w+|semiconductors?|chips?|circuits?|energy|oil|gas|pipelines?|refin\w+|coal|uranium|solar|wind|power|utilit(?:y|ies)|electric\w*|water|waste|restaurants?|coffee|food|snacks?|beverages?|drinks?|beer|wine|tobacco|stores|apparel|footwear|furniture|homebuild\w*|homes|housing|REIT|real estate|propert(?:y|ies)|apartments?|offices?|warehouses?|centers|hotels?|resorts?|casinos?|gaming|games|cruises?|travel|airlines?|aircraft|aerospace|defense|space|satellites?|vehicles?|trucks?|cars?|automotive|rail\w*|freight|shipping|vessels?|logistics|transport\w*|medical|devices?|health\w*|hospitals?|diagnostics?|dental|veterinary|animal|equipment|machin\w+|tools|components|industrial|construction|engineering|building|materials|chemicals?|plastics?|packaging|paper|steel|metals?|alumin\w+|copper|gold|silver|lithium|mining|miner|mines?|explor\w+|agricultur\w+|farm\w*|seeds?|fertili[sz]\w+|media|entertainment|advertis\w+|film|television|music|publish\w+|education\w*|schools?|staffing|consult\w+|payments?|diverse|streaming|storage|identity|lending|loans?|credit|mortgages?|asset|assets|invest\w+|wealth|broker\w*|exchanges?|financ\w+|fintech|crypto\w*|bitcoin|telecom\w*|wireless|broadband|communications?|cosmetics|beauty|toys|jewel\w+|consumer|household|security|robot\w*|lasers?|sensors?|optical|imaging|batter(?:y|ies)|hydrogen|nuclear|acquisition|blank check|merger)\b/gi;
@@ -143,11 +145,18 @@ export function employees(o: Pick<Opening, "people"> & { form?: string }, sales:
   return biggest > best[1] * 1.5 ? biggest : best[1];
 }
 
+/** Everything saved of a company's report, to see how it writes its own name. */
+export function wordsIn(cik: number): string {
+  const file = `${DIR}/${cik}.json.gz`;
+  if (!existsSync(file)) return "";
+  const o = JSON.parse(gz(file)) as Opening;
+  return [o.text, ...o.says, ...o.people].join("\n");
+}
 /** What was saved of the company's report, picked down to what the page shows. `sales` in dollars, to leave out a head count that can't be right. */
 export function aboutOf(cik: number, name: string, symbol: string, sales: number | null): About | undefined {
   const file = `${DIR}/${cik}.json.gz`;
   if (!existsSync(file)) return;
-  const o = JSON.parse(gz(file)) as Opening, text = describe(o, tidyName(name), symbol) ?? undefined;
+  const o = JSON.parse(gz(file)) as Opening, text = describe(o, companyName(symbol, name), symbol) ?? undefined;
   const count = employees(o, sales, o.form === "20-F" ? 4e6 : 2e7), staff = count && (sales || count < 20000) ? count : undefined;
   return text || staff ? { ...(text && { text }), ...(staff && { staff }), form: o.form, filed: o.filed, accn: o.accn } : undefined;
 }
@@ -194,7 +203,7 @@ async function fetchOpenings() {
       if (i < 0 || (existsSync(file) && (JSON.parse(gz(file)) as Opening).accn === r.accessionNumber[i])) continue;
       try {
         const html = await read(`https://www.sec.gov/Archives/edgar/data/${c.cik}/${r.accessionNumber[i].replaceAll("-", "")}/${r.primaryDocument[i]}`, r.form[i] === "20-F");
-        const kept = html ? openingOf(wordsOf(body(html)), tidyName(c.name), c.symbol) : { text: "", people: [], says: [] };
+        const kept = html ? openingOf(wordsOf(body(html)), companyName(c.symbol, c.name), c.symbol) : { text: "", people: [], says: [] };
         if (!kept.text) none++;
         writeFileSync(`${file}.tmp`, gzipSync(JSON.stringify({ accn: r.accessionNumber[i], form: r.form[i], filed: r.filingDate[i], ...kept } satisfies Opening)));
         renameSync(`${file}.tmp`, file);

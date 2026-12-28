@@ -1,9 +1,11 @@
+import { BigOwners } from "./BigOwners.tsx";
 import { ShortSales } from "./ShortSales.tsx";
 import { useEffect, useMemo, useState } from "react";
 import type { Company, Maybe } from "../../../shared/types.ts";
 import type { Insiders as Answer, Trade } from "../../../worker/sec.ts";
 import { getJson } from "../data.ts";
 import { date, fixed, NONE, short } from "../format.ts";
+import { Link } from "../nav.tsx";
 import { Failed, Loading, Term } from "../ui.tsx";
 import { More, PairBars, safeUrl, Unavailable } from "./live.tsx";
 
@@ -39,7 +41,28 @@ const people = (n: number) => (n === 1 ? "1 person" : `${n} people`);
 const monthOf = (iso: string) => new Date(`${iso.slice(0, 7)}-15T00:00:00Z`);
 
 export default function Insiders({ company }: { company: Company; price?: number }) {
-  return <><Trades company={company} /><div className="lv"><ShortSales company={company} /></div></>;
+  return (
+    <>
+      <div className="lv"><BigOwners company={company} />{company.shorts && <ShortSales company={company} />}</div>
+      <Trades company={company} />
+      <Yearly company={company} />
+    </>
+  );
+}
+
+/** A year at a time, as far back as the reports go. The rest of the page only covers the last twelve months. */
+function Yearly({ company }: { company: Company }) {
+  const y = company.insiderYears;
+  if (!y || y.bought.length < 3 || !(Math.max(...y.bought) + Math.max(...y.sold))) return null;
+  const names = y.bought.map((_, i) => String(y.first + i)), money = (v: number) => short(v, "$"), some = (n: number) => (n ? people(n) : "nobody"), last = y.bought.length - 1;
+  return (
+    <div className="lv"><section>
+      <h2>Trades by leaders and directors since {y.first}</h2>
+      <PairBars apart title="Shares bought and sold by leaders and directors each year" labels={names} axis={names} series={[{ name: "Bought", className: "lv-ka", values: y.bought }, { name: "Sold", className: "lv-kb", values: y.sold }]} tick={(v) => short(v, "$", 0)}
+        readout={(i) => `${names[i]}${i === last ? " so far" : ""}: ${some(y.buyers[i])} bought ${money(y.bought[i])}, ${some(y.sellers[i])} sold ${money(y.sold[i])}`} />
+      <p className="dim small">Open-market trades only, without funds and owners of more than 10%. See <Link to="/insider-buying">insider buying at all companies</Link>.</p>
+    </section></div>
+  );
 }
 
 function Trades({ company }: { company: Company }) {

@@ -15,6 +15,9 @@ const Calendar = lazy(() => import("./market/Calendar.tsx"));
 const News = lazy(() => import("./market/News.tsx"));
 const EtfList = lazy(() => import("./etf/EtfList.tsx"));
 const EtfPage = lazy(() => import("./etf/EtfPage.tsx"));
+const Investors = lazy(() => import("./investors/Investors.tsx"));
+const InsiderBuying = lazy(() => import("./investors/InsiderBuying.tsx"));
+const InvestorPage = lazy(() => import("./investors/Investors.tsx").then((m) => ({ default: m.InvestorPage })));
 const AlertWatcher = lazy(() => import("./watchlist/Alerts.tsx").then((m) => ({ default: m.AlertWatcher })));
 const Learn = lazy(() => import("./learn/Learn.tsx"));
 const Stock = lazy(() => import("./Stock.tsx").then((m) => ({ default: m.Stock })));
@@ -28,6 +31,7 @@ const PAGES: [string, string, ReactNode][] = [
   ["/heatmap", "Heat map", icon("M4 4h9v9H4zM16 4h4v5h-4zM16 12h4v8h-4zM4 16h9v4H4z")],
   ["/calendar", "Calendar", icon("M4 6h16v14H4zM4 10h16M8 3v4M16 3v4")],
   ["/etfs", "ETFs", icon("M12 4a8 8 0 1 0 8 8h-8z")],
+  ["/investors", "Investors", icon("M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-4 2.500-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M17.500 14.500c2.300.6 3.500 2.500 3.500 5.500")],
   ["/news", "News", icon("M4 5h12v14H4zM16 9h4v8a2 2 0 0 1-2 2M7 9h6M7 13h6")],
   ["/learn", "Guide", icon("M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM9 9h5M9 13h5")],
 ];
@@ -86,7 +90,7 @@ export function App() {
   const { path } = useUrl();
   const { data: companies, error, retry } = useJson<IndexEntry[]>("/data/index.json");
   const [, page, symbol, tab] = path.split("/");
-  const at = `/${page === "stock" ? "" : page === "etf" ? "etfs" : page}`;
+  const at = `/${page === "stock" ? "" : page === "etf" ? "etfs" : page === "insider-buying" ? "investors" : page}`;
   const body = () => {
     switch (page) {
       case "": return <Home />;
@@ -98,6 +102,8 @@ export function App() {
       case "news": return <News />;
       case "learn": return <Learn />;
       case "etfs": return <EtfList />;
+      case "insider-buying": return <InsiderBuying />;
+      case "investors": return symbol ? <InvestorPage key={symbol} id={symbol} companies={companies} /> : <Investors />;
       case "etf": if (symbol) return <EtfPage key={symbol} symbol={symbol.toUpperCase()} />; break;
       case "stock": if (symbol) return error ? <Failed error={error} retry={retry} /> : <Stock key={symbol} symbol={symbol} tab={tab} companies={companies} />;
     }

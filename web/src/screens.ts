@@ -337,6 +337,8 @@ const ALL: ReadyScreen[] = [
   { id: "small-fast", group: "Growth", name: "Small and growing fast", line: "Smaller companies with quick sales growth that already bring in cash", filters: [range("marketCap", 3e8, 2e9), range("revenueCagr5", 0.15), range("fcfMargin", 0)] },
   { id: "near-high", group: "Share price", name: "Near its high, sales growing", line: "The price is close to its highest point in a year and sales are up", filters: [range("fromHigh52", -0.05), range("revenueGrowth", 0.1), range("marketCap", 2e9)] },
   { id: "fallen-profitable", group: "Share price", name: "Price down, profits steady", line: "The price fell a lot within a year, yet the company has made a profit every year for ten", filters: [range("fromHigh52", null, -0.3), years("netIncome", "above", 0, 10), big] },
+  { id: "big-buying", group: "Share price", name: "Big investors adding", line: "Large investors raised their combined holding by 5% or more in the latest quarter", filters: [range("bigChange", 0.05, 1), range("bigCount", 100), big], sort: { id: "bigChange", desc: true } },
+  { id: "insiders-buying", group: "Share price", name: "Insiders buying", line: "At least three of its own leaders or directors bought shares with their own money in six months", filters: [range("insiderBuyers", 3), range("insiderBuys", 1e5), big], sort: { id: "insiderBuyers", desc: true } },
   { id: "bet-against", group: "Share price", name: "Many bets against it", line: "More than 15% of the shares are sold short by people who expect a fall", filters: [range("shortShare", 0.15), big], sort: { id: "shortShare", desc: true } },
 ];
 /** Only the ones whose measures all exist. */

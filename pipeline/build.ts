@@ -4,14 +4,15 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { METRIC, METRICS, SERIES } from "../shared/metrics.ts";
-import type { IndexEntry, ScreenerData, Value } from "../shared/types.ts";
+import type { IndexEntry, InsiderBuy, InsiderBuying, ScreenerData, Value } from "../shared/types.ts";
 import { buildCompany, RAW, Skip, type Listed } from "./company.ts";
 import { magicRanks } from "./metrics.ts";
+import { readInvestors } from "./owners.ts";
 import { readPrices } from "./prices.ts";
 import { mainTicker } from "./tickers.ts";
 
 const OUT = "data/site", NEXT: string = workerData?.next ?? `data/next-${process.pid}`, OLD = `data/old-${process.pid}`, THREADS = Number(process.env.THREADS || 3);
-type Row = { c: Pick<IndexEntry, "symbol" | "name" | "aliases" | "industry" | "years"> & { sector: string; country: string; exchange: string }; latest: string; values: Record<string, Value>; series: Record<string, Value[]>; notes: string[] };
+type Row = { c: Pick<IndexEntry, "symbol" | "name" | "aliases" | "industry" | "years"> & { sector: string; country: string; exchange: string }; latest: string; values: Record<string, Value>; series: Record<string, Value[]>; notes: string[]; insiderBuys: InsiderBuy[]; results: string };
 type Message = { row?: Row; skip?: { symbol: string; kind: string }; failed?: { symbol: string; why: string } };
 
 const digits = (n: number) => (v: Value | undefined): Value => (v == null || !Number.isFinite(v) ? null : Number(v.toPrecision(n)));
@@ -34,9 +35,9 @@ async function run(list: Listed[], today: string, send: (m: Message) => void) {
   const market = readPrices(RAW, "SPY").monthly;
   for (const c of list) {
     try {
-      const { company: x, latest, values, series, notes } = await buildCompany(c, market, today);
+      const { company: x, latest, values, series, notes, insiderBuys } = await buildCompany(c, market, today);
       writeFileSync(`${NEXT}/companies/${x.symbol}.json`, JSON.stringify(x));
-      send({ row: { c: { symbol: x.symbol, name: x.name, aliases: x.aliases, industry: x.industry, years: x.annual.labels.length, sector: x.sector!, country: x.country!, exchange: x.exchange }, latest, values, series, notes } });
+      send({ row: { c: { symbol: x.symbol, name: x.name, aliases: x.aliases, industry: x.industry, years: x.annual.labels.length, sector: x.sector!, country: x.country!, exchange: x.exchange }, latest, values, series, notes, insiderBuys, results: x.results?.join(" ") ?? "" } });
     } catch (e) {
       send(e instanceof Skip ? { skip: { symbol: c.symbol, kind: e.message } } : { failed: { symbol: c.symbol, why: (e as Error).message.slice(0, 120) } });
     }
@@ -81,7 +82,7 @@ async function main() {
   const col = (f: (r: Row) => string) => rows.map(f);
   const screener: ScreenerData = {
     asOf: new Date().toISOString(), priceDate: today, symbol: col((r) => r.c.symbol), name: col((r) => r.c.name), sector: col((r) => r.c.sector), industry: col((r) => r.c.industry),
-    country: col((r) => r.c.country), exchange: col((r) => r.c.exchange), updated: col((r) => r.latest),
+    country: col((r) => r.c.country), exchange: col((r) => r.c.exchange), updated: col((r) => r.latest), results: col((r) => r.results),
     values: Object.fromEntries(METRICS.map((m) => [m.id, rows.map((r) => (METRIC[m.id].kind === "price" ? exact : short)(r.values[m.id]))])),
   };
   writeFileSync(`${NEXT}/screener.json`, JSON.stringify(screener));
@@ -89,12 +90,22 @@ async function main() {
   const index: IndexEntry[] = rows.map(({ c: { exchange, ...c } }) => ({ ...c, kind: "stock" }));
   writeFileSync(`${NEXT}/index.json`, JSON.stringify(index));
 
+  // The well-known investors, each with a page of its own.
+  const investors = readInvestors(), named = new Map(rows.flatMap(({ c }) => [c.symbol, ...c.aliases].map((s) => [s, c.name] as const)));
+  for (const i of investors) for (const h of [...i.holdings, ...i.sold]) h.name = named.get(h.symbol) ?? h.name;
+  mkdirSync(`${NEXT}/investors`, { recursive: true });
+  for (const i of investors) writeFileSync(`${NEXT}/investors/${i.id}.json`, JSON.stringify(i));
+  writeFileSync(`${NEXT}/investors.json`, JSON.stringify(investors.map(({ holdings, sold, history, counts, ...i }) => ({ ...i, top: holdings.slice(0, 5).map(({ symbol, name, weight }) => ({ symbol, name, weight })) }))));
+
+  const buying: InsiderBuying = { asOf: today, deals: rows.flatMap((r) => r.insiderBuys.map((d) => ({ ...d, symbol: r.c.symbol, company: r.c.name }))).sort((a, b) => b.date.localeCompare(a.date) || b.value - a.value) };
+  writeFileSync(`${NEXT}/insider-buying.json`, JSON.stringify(buying));
+
   // Swap in one rename each, so the site never sees a half-written folder. ETF files stay put.
   if (!rows.length) throw new Error("Nothing was built, so the current files were kept");
   rmSync(OLD, { recursive: true, force: true });
   mkdirSync(OLD, { recursive: true });
   mkdirSync(OUT, { recursive: true });
-  for (const part of ["companies", "history", "screener.json", "index.json"]) {
+  for (const part of ["companies", "history", "investors", "investors.json", "insider-buying.json", "screener.json", "index.json"]) {
     if (existsSync(`${OUT}/${part}`)) renameSync(`${OUT}/${part}`, `${OLD}/${part}`);
     renameSync(`${NEXT}/${part}`, `${OUT}/${part}`);
   }

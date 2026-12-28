@@ -14,14 +14,15 @@ Most screeners show what a company looks like today. This one also shows whether
 
 ## What it does
 
-- **Screener:** about 5,200 companies and 111 measures, year-by-year track record filters, ready-made and saved screens, custom columns, CSV export, and links that reopen the same screen
+- **Screener:** about 5,200 companies and 117 measures, year-by-year track record filters, ready-made and saved screens, custom columns, CSV export, and links that reopen the same screen
 - **Company pages:** live price, charts from one day to full history, income statement, balance sheet, cash flow and ratios, valuation against the company's own past, dividends, financial health checks, insider trades, shares sold short since 2021, SEC filings and news
 - **What it does and where the sales come from:** each company in its own words, number of employees, and sales by product, business and region with profit and growth
 - **Returns:** what $10,000 became with dividends reinvested, next to the S&P 500, year by year, for every company and ETF, plus a table of every past price by day, week or month
 - **What a price is counting on:** the growth a company would need for a buyer today to earn 8, 10, 12 or 15% a year
 - **Charts:** candles, volume, averages and comparisons. Press and drag to measure the change between any two dates.
 - **ETFs:** about 5,900 funds, most with holdings, breakdowns and overlap between funds
-- **Also:** compare, watchlists with holdings and price alerts, heat map, earnings calendar, and a plain-language guide to every number
+- **Investors:** what Berkshire Hathaway, Pershing Square and 40 others reported owning, what they bought and sold in the latest quarter, and the value of their holdings since 2013. Insider buying at all companies in the last three months, and by year since 2006
+- **Also:** compare, watchlists with holdings and price alerts, heat map, earnings calendar (with dates worked out from when each company usually reports), and a plain-language guide to every number
 - Watchlists, screens and notes sync between devices
 
 ## Where the data comes from
@@ -29,7 +30,7 @@ Most screeners show what a company looks like today. This one also shows whether
 | Data | Source |
 |---|---|
 | Shares sold short | Financial Industry Regulatory Authority (FINRA) |
-| Financials, filings, insider trades, fund holdings | US Securities and Exchange Commission (SEC) |
+| Financials, filings, insider trades, fund and investor holdings | US Securities and Exchange Commission (SEC) |
 | Live prices, earnings dates, analyst ratings | Finnhub (free key) |
 | Price history, dividends, backup prices | Yahoo Finance |
 | Ratios and scores | Calculated here from the above |
@@ -63,7 +64,7 @@ Needs Node 22.19 or newer.
     npm install
     cp .env.example .env             # a contact email, which the SEC asks for
     cp .dev.vars.example .dev.vars   # a password, the same contact, and an optional Finnhub key
-    npm run data                     # first download takes a few hours and about 2 GB
+    npm run data                     # first download takes a few hours and about 3 GB
     npm run dev                      # http://localhost:8788
     npm test
 

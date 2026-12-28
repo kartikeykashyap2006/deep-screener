@@ -83,7 +83,7 @@ const amount = (s: string) => { const n = Number(s.replaceAll(",", "")); return 
 const blocks = (xml: string, name: string) => xml.split(new RegExp(`<${name}[\\s>]`)).slice(1).map((b) => b.split(`</${name}>`)[0]);
 const yes = (s: string) => s === "1" || s.toLowerCase() === "true";
 /** The SEC has names in capitals, last name first. */
-const casing = (s: string) => (s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s.'-])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/\b(Llc|Lp|Ii|Iii|Iv)\b/g, (m) => m.toUpperCase()) : s).replace(/\s+/g, " ").trim().slice(0, 120);
+export const casing = (s: string) => (s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s.'-])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/\b(Llc|Lp|Ii|Iii|Iv)\b/g, (m) => m.toUpperCase()) : s).replace(/\s+/g, " ").trim().slice(0, 120);
 
 export function parseForm4(xml: string, cik: number, filed: string, url: string): Report {
   const none: Report = { owner: "", amended: false, trades: [] };

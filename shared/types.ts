@@ -16,7 +16,24 @@ export type Company = {
   parts?: PartsBy;
   about?: About;
   shorts?: Shorts;
+  results?: string[]; owners?: Owners; insiderYears?: InsiderYears;
 };
+/** Open-market trades by leaders and directors in each year from `first` on, in dollars and in people. */
+export type InsiderYears = { first: number; bought: number[]; sold: number[]; buyers: number[]; sellers: number[] };
+export type InsiderBuy = { date: string; name: string; role: string; far?: true; shares: number; value: number; accn: string; cik: number };
+/** Insider buying across all companies in the last three months, newest first. */
+export type InsiderBuying = { asOf: string; deals: (InsiderBuy & { symbol: string; company: string })[] };
+/** What one well-known investor reported, largest first. `before` is the share count a quarter earlier, in the same shares. */
+export type Investor = {
+  id: string; name: string; line: string; quarter: string; value: number; count: number; first: boolean; history: { quarter: string; value: number; count: number }[];
+  /** The largest 200, and the largest 40 of those it sold completely. `counts` covers all of them. */
+  holdings: Holding13F[]; sold: Holding13F[]; counts: Record<InvestorMove, number>;
+};
+export type InvestorMove = "new" | "more" | "less" | "gone";
+export type Holding13F = { symbol: string; name: string; shares: number; value: number; weight: number; before: number; was: number };
+export type InvestorEntry = Omit<Investor, "holdings" | "sold" | "history" | "counts"> & { top: Pick<Holding13F, "symbol" | "name" | "weight">[] };
+/** Shares held by the big investors that report to the SEC, in today's shares. `top` compares the latest quarter with the one before; `before` is 0 when it wasn't held then and null when that investor sent no report then. `moves` and `change` count only investors that reported both times. */
+export type Owners = { ends: string[]; shares: number[]; investors: number[]; moves?: [bought: number, sold: number]; change?: number; top: { name: string; shares: number; before: Value; id?: string }[] };
 /** Shares sold short at each count, in today's shares, and how many usual trading days it would take to buy them all back. */
 export type Shorts = { days: string[]; shares: number[]; cover: Value[] };
 /** What the company does, in a sentence or two of its own latest yearly report, and how many people it employs. */
@@ -38,6 +55,8 @@ export type ScreenerData = {
   symbol: string[]; name: string[]; sector: string[]; industry: string[]; country: string[]; exchange: string[];
   /** End of the latest reported period. */
   updated: string[];
+  /** Days to expect results, from a year earlier, such as "2027-01-12b 2027-04-13b": b before the market opens, a after it closes. Empty when unknown. */
+  results?: string[];
   /** Keyed by metric id from shared/metrics.ts. */
   values: Record<string, Value[]>;
 };

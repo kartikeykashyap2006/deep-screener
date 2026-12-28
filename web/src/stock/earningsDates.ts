@@ -23,18 +23,9 @@ export function reaction(accepted: string | undefined, days: Pick<Candles, "t" |
   const i = dates.findIndex((d) => (hour >= 16 ? d > day : d >= day));
   return i < 1 || !days.c[i - 1] ? null : { day: dates[i], change: days.c[i] / days.c[i - 1] - 1 };
 }
-/** Companies report at about the same time each year, so next year's date is close to 52 weeks later. */
-export function guessNext(ends: string[], filings: FilingRow[], today: string): string | null {
-  const last = ends.at(-1);
-  if (!last || ends.length < 4) return null;
-  // The coming quarter may be out already, before its figures reach us.
-  const coming = [1, 2].map((n) => addDays(last, 91 * n));
-  for (let n = 0; n < 2; n++) {
-    if (announcements([addDays(coming[n], -7)], filings)[0]) continue;
-    const yearBefore = announcements([ends[ends.length - 4 + n]], filings)[0];
-    if (!yearBefore) return null;
-    const guess = addDays(yearBefore.date, 364);
-    return guess >= addDays(today, -14) ? guess : null;
-  }
-  return null;
+/** The first expected day that isn't well past and that no announcement has come close to already. */
+export function guessNext(results: string[] | undefined, filings: FilingRow[], today: string): { day: string; when: string } | null {
+  const out = filings.filter((f) => f.form === "8-K" && f.items?.includes("2.02")).map((f) => f.date).sort().at(-1) ?? "";
+  const next = (results ?? []).find((r) => r.slice(0, 10) >= addDays(today, -14) && (!out || r.slice(0, 10) > addDays(out, 40)));
+  return next ? { day: next.slice(0, 10), when: next[10] === "b" ? "before the market opens" : next[10] === "a" ? "after the market closes" : "" } : null;
 }

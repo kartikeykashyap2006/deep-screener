@@ -11,7 +11,7 @@ import { addRecent } from "./store.ts";
 import { Star } from "./ui.tsx";
 import "./stock/stock.css";
 
-const TABS: [string, string][] = [["", "Overview"], ["income", "Income"], ["balance", "Balance sheet"], ["cash", "Cash flow"], ["ratios", "Ratios"], ["valuation", "Valuation"], ["returns", "Returns"], ["dividends", "Dividends"], ["earnings", "Earnings"], ["health", "Health"], ["insiders", "Insiders"], ["filings", "Filings"], ["news", "News"]];
+const TABS: [string, string][] = [["", "Overview"], ["income", "Income"], ["balance", "Balance sheet"], ["cash", "Cash flow"], ["ratios", "Ratios"], ["valuation", "Valuation"], ["returns", "Returns"], ["dividends", "Dividends"], ["earnings", "Earnings"], ["health", "Health"], ["insiders", "Owners"], ["filings", "Filings"], ["news", "News"]];
 type Tab = React.ComponentType<{ company: Company; price?: number }>;
 // Remembered between price updates, so a tab only redraws when the price really moves.
 const tab = (load: () => Promise<{ default: Tab }>) => memo(lazy(load));
