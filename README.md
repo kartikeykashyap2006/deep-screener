@@ -45,18 +45,14 @@ It is made for the phone as well:
 ## How it works
 
 ```mermaid
-flowchart LR
-  subgraph scheduled["Scheduled, three times a week"]
-    SRC["SEC, FINRA, Nasdaq, Yahoo"] --> PIPE["Pipeline: download what changed, build statements and measures"]
-    PIPE --> CHECK{"Checks passed?"}
-    CHECK -- "no" --> OLD["The site keeps its old data"]
-    CHECK -- "yes" --> FILES["Static files: one per company and fund, plus the screener table"]
-  end
-  subgraph live["Live, on each visit"]
-    WORKER["Cloudflare Worker: login, files, live data, saved lists"] --> APP["React app in the browser"]
-    LIVE["Finnhub, Yahoo, SEC"] --> WORKER
-  end
-  FILES --> WORKER
+flowchart TB
+  SRC["SEC, FINRA, Nasdaq, Yahoo"] -- "three times a week" --> PIPE["Pipeline: download what changed,<br>build statements and measures"]
+  PIPE --> CHECK{"Checks<br>passed?"}
+  CHECK -- "no" --> OLD["The site keeps<br>its old data"]
+  CHECK -- "yes" --> FILES["Static files: one per company and<br>fund, plus the screener table"]
+  FILES --> WORKER["Cloudflare Worker: login, files,<br>live data, saved lists"]
+  LIVE["Finnhub, Yahoo, SEC"] -- "live, on each visit" --> WORKER
+  WORKER --> APP["React app in the browser"]
 ```
 
 There is no database of company data and no server to look after. The pipeline does the heavy work ahead of time and writes small JSON files. The browser loads the screener table once, plus a small history file for each yearly figure you filter on, and does all filtering and sorting itself.
