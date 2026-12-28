@@ -33,7 +33,7 @@ function readTag(facts: Facts, tag: string, item: Item, splits: Split[]): Span[]
     sameAmount.set(key, (sameAmount.get(key) ?? new Set()).add(f.end));
   }
   for (const f of facts[tag]?.units[UNITS[unit]] ?? []) {
-    if (!FORMS.test(f.form)) continue;
+    if (!FORMS.test(f.form) || f.end > f.filed) continue; // a day still to come is a typing mistake
     const key = `${f.start ?? ""}|${f.end}`;
     // A quarterly report never restates a full year: such a date is a filing mistake.
     if (f.start && /^10-Q/.test(f.form) && day(f.end) - day(f.start) > 340 && best.has(key)) continue;
@@ -53,6 +53,12 @@ function readTag(facts: Facts, tag: string, item: Item, splits: Split[]): Span[]
     const pick = best.get(key)!, rest = list.filter((s) => s.filed < pick.filed && s.val);
     const off = (s: Span) => SLIPS.some((f) => Math.abs(pick.val / s.val / f - 1) < 0.1);
     if (rest.length > 1 && rest.every(off)) best.set(key, rest.sort((a, b) => a.filed.localeCompare(b.filed)).at(-1)!);
+  }
+  // The newest report puts the figure of another year on this one's date (Nutanix), against two or more older ones.
+  for (const [key, list] of all) {
+    const pick = best.get(key)!, rest = list.filter((s) => s.filed < pick.filed).sort((a, b) => a.filed.localeCompare(b.filed)), told = rest.at(-1), length = pick.end - pick.start;
+    if (!told || !pick.val || rest.length < 2 || alike(told.val, pick.val) || !rest.every((s) => alike(s.val, told.val))) continue;
+    if ([...best].some(([k, s]) => k !== key && s.val === pick.val && [1, 2, 3].some((n) => near(Math.abs(s.end - pick.end), 365 * n, 12)) && (Number.isNaN(length) ? Number.isNaN(s.start) : near(s.end - s.start, length, 12)))) best.set(key, told);
   }
   const out = [...best.entries()].map(([key, span]) => ({ ...span, past: all.get(key)!.sort((a, b) => a.filed.localeCompare(b.filed)) }));
   // L3Harris dated a full year as its last quarter, and filed no full year. It fits when it is a bit more than the nine months before.
@@ -130,16 +136,20 @@ export function findYears(facts: Facts): Year[] {
   const latest = Math.max(...newest.values(), 0);
   // Ferguson moved its year-end from July to December, and Skydance began in the middle of a year. Such a short
   // year gets no yearly column, but the quarters after it need a place. The same when a yearly report is missing.
+  const begun = Math.max(0, ...short.map((f) => day(f.start!)));
   const bridge = (end: number) => { last = { start: last.end + 1, end, votes: 0 }; spans.push({ ...last, open: false, stub: true }); };
   const shortEnd = Math.max(0, ...short.map((f) => day(f.end)));
-  if (shortEnd > last.end + 60 && shortEnd < last.end + 385) bridge(shortEnd);
+  if (shortEnd > last.end + 60 && shortEnd < last.end + 385) {
+    if (begun > last.end + 60 && begun < shortEnd - 60) bridge(begun - 1); // under the old owners
+    bridge(shortEnd);
+  }
   while (latest > last.end + 385) bridge(last.end + 365);
   if (latest > last.end + 40) spans.push({ start: last.end + 1, end: last.end + 365, votes: 0, open: true, stub: false });
 
   return spans.map(({ start, end, open, stub }) => {
     const quarters: (number | null)[] = [null, null, null];
     for (const q of quarterEnds) {
-      if (q <= start + 40 || q >= end - 40) continue;
+      if (q <= start + 40 || q >= end - (stub ? 30 : 40)) continue;
       quarters[Math.min(3, Math.max(1, Math.round((q - start) / 91.25))) - 1] = q;
     }
     return { start, end, open, stub, label: plain(end) + offset, quarters };
@@ -188,7 +198,7 @@ function yearBefore(years: Year[], i: number, q: number): number | null {
 }
 
 function flowSeries(spans: Span[], years: Year[], average: boolean, asRestated?: Set<number>): Series {
-  const find = (start: number, end: number) => spans.find((s) => near(s.end, end, 3) && near(s.start, start, 5));
+  const find = (start: number, end: number) => spans.find((s) => near(s.end, end, 3) && near(s.start, start, 7));
   const at = (start: number, end: number) => find(start, end)?.val ?? null;
   const year: Value[] = [], quarter: Value[][] = [], sofar: Value[][] = [], known: Value[][] = [];
   for (const [n, y] of years.entries()) {
@@ -340,6 +350,23 @@ export function ownReports(facts: Facts): Facts {
   return Object.fromEntries(Object.entries(facts).map(([tag, { units }]) => [tag, { units: Object.fromEntries(Object.entries(units).map(([u, list]) => [u, list.filter((f) => !strange.has(f.accn))])) }]));
 }
 
+/** Some file all their debt as "notes and loans payable" (Corpay, Public Storage). Next to a total of about that size it is no short-term loan. */
+function withoutWholeDebt(facts: Facts): Facts {
+  const notes = facts.NotesAndLoansPayable?.units.USD;
+  if (!notes) return facts;
+  const whole = new Map<string, number>();
+  for (const tag of ["LongTermDebt", "LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations"]) for (const f of facts[tag]?.units.USD ?? []) whole.set(f.end, Math.max(whole.get(f.end) ?? 0, f.val));
+  return { ...facts, NotesAndLoansPayable: { units: { USD: notes.filter((f) => !(f.val > 0.5 * (whole.get(f.end) ?? Infinity))) } } };
+}
+
+/** A newly listed company's last full years are only in the papers of its offering. They count until its first yearly report. */
+function withOffering(facts: Facts): Facts {
+  const offered = /^(S-1|S-11|10-12B)(\/A)?$/, core = ["NetIncomeLoss", "ProfitLoss", "Assets"].flatMap((t) => facts[t]?.units.USD ?? []);
+  if (core.some((f) => /^10-K/.test(f.form)) || !core.some((f) => offered.test(f.form))) return facts;
+  const full = (f: Fact) => !f.start || near(day(f.end) - day(f.start), 364, 20);
+  return Object.fromEntries(Object.entries(facts).map(([tag, { units }]) => [tag, { units: Object.fromEntries(Object.entries(units).map(([u, list]) => [u, list.map((f) => (offered.test(f.form) && full(f) ? { ...f, form: "10-K", fy: null } : f))])) }]));
+}
+
 function withOwnersProfit(facts: Facts): Facts {
   const less = new Map((facts.NetIncomeLossAttributableToNoncontrollingInterest?.units.USD ?? []).map((f) => [`${f.accn}|${f.start}|${f.end}`, f.val]));
   if (!less.size || !facts.ProfitLoss?.units.USD) return facts;
@@ -433,26 +460,42 @@ function swappedExcise(sales: Series, read: (tag: string) => Series): Series {
 // Some filers give share counts in thousands or millions while saying "ones". Profit divided by
 // earnings per share shows which, and the company's other periods settle those without it.
 const slip = (should: number, is: number, slack = 2) => SLIPS.find((f) => should / is / f > 1 / slack && should / is / f < slack) ?? 1;
-function fixUnits(shares: Series, eps: Series, profit: Series) {
+/** `common`: the profit left for ordinary shares. After large payments to preferred ones only that fits the EPS. */
+function fixUnits(shares: Series, eps: Series, profit: Series, common: Series) {
   const pairs: [Value[], Value[], Value[]][] = [[shares.year, eps.year, profit.year], ...shares.quarter.map((q, i): [Value[], Value[], Value[]] => [q, eps.quarter[i], profit.quarter[i]]), ...shares.toDate.map((q, i): [Value[], Value[], Value[]] => [q, eps.toDate[i], profit.toDate[i]])];
-  const sure: number[] = [], unsure: [Value[], number][] = [];
+  // Some file a loss per share without its minus sign, and some file earnings in cents.
+  const cents: [Value[], number][] = [];
+  for (const [s, e, p] of pairs) s.forEach((v, i) => {
+    const per = e[i], n = p[i];
+    if (!v || !per || !n || v < 1000) return;
+    if (n < 0 && per > 0 && near(-n / per / v, 1, 0.3)) e[i] = -per;
+    if (near(Math.abs(n / per / v), 0.01, 0.0005)) cents.push([e, i]);
+  });
+  if (cents.length > 1) for (const [e, i] of cents) e[i] = e[i]! / 100;
+  const sure: number[] = [], unsure: [Value[], number][] = [], when = new Map<Value[], number>(), certain: { at: number; n: number }[] = [];
+  pairs.forEach(([s], k) => when.set(s, k === 0 ? -1 : (k - 1) % shares.quarter.length)); // the year each row belongs to
+  const trust = (s: Value[], i: number) => { const y = when.get(s)!; sure.push(s[i]!); certain.push({ at: y < 0 ? i + 1 : y + (i + 1) / 4, n: s[i]! }); };
   for (const [s, e, p] of pairs) s.forEach((v, i) => {
     if (v === null || v <= 0) return;
     const per = e[i], n = p[i];
     if (per === null || n === null || Math.abs(per) < 0.05 || n / per <= 0) { unsure.push([s, i]); return; }
     const by = slip(n / per, v, 1.25);
     // Both a thousand times too big: 290 billion shares earning 280 each.
-    if (by === 1e-6 && v > 2e10) { s[i] = v / 1000; e[i] = per / 1000; sure.push(s[i]!); return; }
+    if (by === 1e-6 && v > 2e10) { s[i] = v / 1000; e[i] = per / 1000; trust(s, i); return; }
     // The slip can also sit in the earnings per share: 2.92 filed as 2,920,000.
-    if (by !== 1 && Math.abs(per) >= 1000 && v >= 1e5) { e[i] = per * by; sure.push(v); return; }
+    if (by !== 1 && Math.abs(per) >= 1000 && v >= 1e5) { e[i] = per * by; trust(s, i); return; }
     s[i] = v * by;
     // Still nowhere near: it counts something else, such as a partnership's outside units.
-    if (Math.abs(per) >= 0.25 && Math.max(n / per / s[i]!, s[i]! / (n / per)) > 8) { s[i] = null; return; }
-    if (Math.max(n / per / s[i]!, s[i]! / (n / per)) < 2) sure.push(s[i]!);
+    const off = (n: number) => Math.max(n / per / s[i]!, s[i]! / (n / per)), left = s === shares.year ? common.year[i] : null;
+    if (Math.abs(per) >= 0.25 && off(n) > 8 && !(left !== null && left / per > 0 && off(left) < 1.5)) { s[i] = null; return; }
+    if (Math.max(n / per / s[i]!, s[i]! / (n / per)) < 2) trust(s, i);
   });
   if (!sure.length) return;
-  const middle = sure.sort((a, b) => a - b)[sure.length >> 1];
-  for (const [s, i] of unsure) s[i] = s[i]! * slip(middle, s[i]!);
+  // Against the counts nearest in time: Geron has five times the shares it had ten years ago.
+  for (const [s, i] of unsure) {
+    const y = when.get(s)!, at = y < 0 ? i + 1 : y + (i + 1) / 4, close = [...certain].sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at)).slice(0, 3).map((c) => c.n).sort((a, b) => a - b);
+    s[i] = s[i]! * slip(close[close.length >> 1], s[i]!);
+  }
 }
 
 const minus = (a: Value, b: Value) => (a === null || b === null ? null : a - b);
@@ -484,6 +527,7 @@ function derive(rows: Record<string, Value[]>, isBank: boolean, lender: boolean)
       rows.grossProfit[i] = rows.costOfRevenue[i] = null;
     }
     rows.opex[i] = minus(r("grossProfit"), r("operatingIncome"));
+    if (r("equity") === 0 && r("equityWithMinority")) rows.equity[i] = null;
     if (r("equity") === null) rows.equity[i] = minus(r("equityWithMinority"), r("minority") ?? 0);
     // Phillips 66 gives profit after tax and the tax, not the sum.
     if (r("pretaxIncome") === null && r("allProfit") !== null && r("incomeTax") !== null) rows.pretaxIncome[i] = r("allProfit")! + r("incomeTax")!;
@@ -491,6 +535,11 @@ function derive(rows: Record<string, Value[]>, isBank: boolean, lender: boolean)
     if (!lender && r("interestExpense") === null && net !== null && earned !== null && earned >= net) rows.interestExpense[i] = earned - net;
     // TransDigm and Freeport only give interest paid less interest earned.
     else if (!lender && r("interestExpense") === null && net !== null && net < 0) rows.interestExpense[i] = -net;
+    // CSX files a small gain under the first label and its interest bill under the next. Below zero it is a bill at a property company, too.
+    else if (r("interestExpense") === null && (r("netPaid") ?? 0) < 0) rows.interestExpense[i] = -r("netPaid")!;
+    // The last choice, as at Lowe's and Ross it holds only the small change next to the real bill.
+    const bill = r("interestOther");
+    if (r("interestExpense") === null && bill !== null && bill > 0.002 * (r("totalDebt") ?? 0)) rows.interestExpense[i] = bill;
     // Nike, Eli Lilly and TJX state no operating income: profit before tax, with interest and other side income taken back out.
     const paid = r("interestExpense"), before = r("pretaxIncome");
     rows.ebit[i] = r("operatingIncome") ?? (lender || before === null ? null : paid !== null ? before + paid : net !== null ? before - net : minus(before, r("otherIncome")));
@@ -498,13 +547,19 @@ function derive(rows: Record<string, Value[]>, isBank: boolean, lender: boolean)
     rows.freeCashFlow[i] = r("operatingCashFlow") === null || r("capex") === null ? null : r("operatingCashFlow")! - r("capex")!;
     if (r("totalAssets") === null) rows.totalAssets[i] = r("liabilitiesAndEquity"); // the two sides always match
     rows.totalLiabilities[i] = r("reportedLiabilities") ?? minus(r("liabilitiesAndEquity") ?? r("totalAssets"), r("equityWithMinority"));
-    const owed = r("totalLiabilities"), short = r("shortDebt") ?? 0, most = r("mostDebt");
+    // The part of long-term debt due soon, filed a second time as short-term borrowing (IBM, Salesforce).
+    const soon = r("dueSoon"), lent = r("borrowed");
+    if (soon && lent && soon > 0 && lent > 0 && alike(r("shortDebt"), soon + lent)) {
+      const one = Math.max(soon, lent), all = r("allDebt"), long = r("longDebt");
+      if (alike(soon, lent, 0.01) || (all !== null && long !== null && alike(long + one, all, 0.01) && !alike(long + soon + lent, all, 0.01))) rows.shortDebt[i] = one;
+    }
+    const owed = r("totalLiabilities"), short = r("shortDebt") ?? 0, most = r("mostDebt"), stated = r("longDebt");
     if (r("longDebt") === null) {
-      const all = r("allDebt"), kinds = byKind(r), stated = r("statedDebt"), fits = (v: number) => v > 0 && (owed === null || v + short <= owed);
+      const all = r("allDebt"), kinds = byKind(r), face = r("statedDebt"), fits = (v: number) => v > 0 && (owed === null || v + short <= owed);
       const whole = all === null && most === null ? null : Math.max(0, (all ?? 0) - short, (most ?? 0) - (r("dueSoon") ?? 0));
       // One kind of debt larger than the "total": the total covers something else.
       if (whole !== null && !(kinds && kinds.top > 1.05 * whole + short && fits(kinds.sum))) rows.longDebt[i] = whole;
-      else rows.longDebt[i] = [(stated ?? 0) > 1.3 * (kinds?.sum ?? 0) ? stated : null, kinds?.sum, stated, kinds?.top].find((v) => v != null && fits(v)) ?? null;
+      else rows.longDebt[i] = [(face ?? 0) > 1.3 * (kinds?.sum ?? 0) ? face : null, kinds?.sum, face, kinds?.top].find((v) => v != null && fits(v)) ?? null;
     // Public Storage files 0 for one kind of note, next to its real total.
     } else if (most !== null && most > 2 * (r("longDebt")! + short) && (owed === null || most <= owed)) rows.longDebt[i] = most - (r("dueSoon") ?? 0);
     else {
@@ -517,14 +572,22 @@ function derive(rows: Record<string, Value[]>, isBank: boolean, lender: boolean)
     }
     // Jaguar Health's notes are all due within a year and filed twice, as notes and as current notes.
     if (r("longDebt") !== null && r("longDebt")! > 0 && r("longDebt") === r("shortDebt") && r("allDebt") === null && r("mostDebt") === null) rows.longDebt[i] = 0;
+    // All of it is due within a year, and the total was taken for the long-term part (Western Digital, Tyler).
+    if (stated === null && short > 0 && alike(r("longDebt"), short, 0.01)) rows.longDebt[i] = 0;
     // Short-term debt alone would badly understate the total, so leave it blank.
     rows.totalDebt[i] = r("longDebt") === null ? null : r("longDebt")! + (r("shortDebt") ?? 0);
+    // Cenovus: one amount as the long-term part, the short-term part and the total.
+    if (short > 0 && alike(r("longDebt"), short, 0.01) && alike(r("allDebt"), short, 0.01)) rows.totalDebt[i] = r("allDebt");
+    if (r("ownDebt") !== null) rows.totalDebt[i] = r("ownDebt");
     // Debt is part of what a company owes, so a larger figure (often a face value or a credit limit) is wrong.
     if (rows.totalDebt[i] !== null && r("totalLiabilities") !== null && rows.totalDebt[i]! > r("totalLiabilities")! * 1.02) rows.totalDebt[i] = null;
     rows.cashAndInvestments[i] = r("cash") === null ? null : r("cash")! + (r("shortInvestments") ?? 0);
     rows.netCash[i] = minus(rows.cashAndInvestments[i], rows.totalDebt[i]);
   });
-  for (const k of ["netInterest", "otherIncome", "allProfit", "allDebt", "dueSoon", "mostDebt", "bonds", "secured", "longLoans", "loans", "convertibles", "longLine", "creditLine", "otherDebt", "statedDebt", "reportedLiabilities", "liabilitiesAndEquity", "equityWithMinority", "minority"]) delete rows[k];
+  // Where the company's own labels give the whole debt, a year with a fraction of it only had one part under a common label.
+  const whole = (rows.ownDebt ?? []).filter((v) => v !== null), least = Math.min(...whole);
+  if (whole.length) rows.totalDebt.forEach((v, i) => { if (rows.ownDebt[i] === null && v !== null && v < least / 2) { rows.totalDebt[i] = null; rows.netCash[i] = null; } });
+  for (const k of ["netInterest", "netPaid", "interestOther", "borrowed", "otherIncome", "allProfit", "allDebt", "ownDebt", "dueSoon", "mostDebt", "bonds", "secured", "longLoans", "loans", "convertibles", "longLine", "creditLine", "otherDebt", "statedDebt", "reportedLiabilities", "liabilitiesAndEquity", "equityWithMinority", "minority"]) delete rows[k];
 }
 
 /**
@@ -552,7 +615,7 @@ function balancedSales(sales: Series, read: (tag: string) => Series): Series {
 }
 
 export function buildStatements(filed: Facts, splits: Split[], isBank = false, hedges = false, lender = false) {
-  const facts = withOwnersProfit(ownReports(filed));
+  const facts = withoutWholeDebt(withOwnersProfit(withOffering(ownReports(filed))));
   const years = findYears(facts);
   if (!years.length) return null;
   const soldFrom: Value[] = [];
@@ -592,7 +655,8 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
   all.revenue = withoutExcise(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   all.revenue = swappedExcise(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
   all.revenue = balancedSales(all.revenue, (tag) => flowSeries(readTag(facts, tag, FLOWS.revenue, splits), years, false, asRestated));
-  for (const [shares, eps] of [["sharesBasic", "epsBasic"], ["sharesDiluted", "epsDiluted"]]) fixUnits(all[shares], all[eps], all.netIncome);
+  const common = zip(["NetIncomeLossAvailableToCommonStockholdersDiluted", "NetIncomeLossAvailableToCommonStockholdersBasic"].map((tag) => flowSeries(readTag(facts, tag, FLOWS.netIncome, splits), years, false)), first);
+  for (const [shares, eps] of [["sharesBasic", "epsBasic"], ["sharesDiluted", "epsDiluted"]]) fixUnits(all[shares], all[eps], all.netIncome, common);
   // Quarters no report ever covered alone, not even their profit.
   const unseen = all.netIncome.quarter.map((q, i) => q[0] === null && all.netIncome.year[i] === null && years[i].quarters[0] !== null);
   for (const [name, item] of Object.entries(FLOWS)) {
@@ -712,15 +776,17 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
 }
 
 /** The date of the newest share count in the SEC's combined file. */
-export const countedOn = (dei: Facts, facts: Facts): string => [dei.EntityCommonStockSharesOutstanding, facts.CommonStockSharesOutstanding, facts.WeightedAverageNumberOfSharesOutstandingBasic, facts.WeightedAverageNumberOfDilutedSharesOutstanding]
+export const countedOn = (dei: Facts, facts: Facts): string => [dei.EntityCommonStockSharesOutstanding, facts.CommonStockSharesOutstanding, facts.LimitedPartnersCapitalAccountUnitsOutstanding, facts.WeightedAverageNumberOfSharesOutstandingBasic, facts.WeightedAverageNumberOfDilutedSharesOutstanding]
   .flatMap((t) => t?.units.shares ?? []).map((f) => f.end).sort().at(-1) ?? "";
 
 // Shares outstanding today. The cover page of the latest report is newest and nearly always right;
 // the statements only step in when it is missing, or to show that it was filed in thousands.
 export function currentShares(dei: Facts, facts: Facts, splits: Split[], implied: Value = null): Value {
   const item: Item = { unit: "shares" };
-  const [cover, ...others] = [readTag(dei, "EntityCommonStockSharesOutstanding", item, splits), readTag(facts, "CommonStockSharesOutstanding", item, splits),
-    readTag(facts, "WeightedAverageNumberOfSharesOutstandingBasic", item, splits), readTag(facts, "WeightedAverageNumberOfDilutedSharesOutstanding", item, splits)]
+  // Partnerships have units under names of their own.
+  const either = (...tags: string[]) => tags.map((t) => readTag(facts, t, item, splits)).find((l) => l.length) ?? [];
+  const [cover, ...others] = [readTag(dei, "EntityCommonStockSharesOutstanding", item, splits), either("CommonStockSharesOutstanding", "LimitedPartnersCapitalAccountUnitsOutstanding"),
+    either("WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageLimitedPartnershipUnitsOutstanding"), either("WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageLimitedPartnershipUnitsOutstandingDiluted")]
     .map((s) => s.filter((x) => x.val > 0).sort((a, b) => a.end - b.end || (a.start || 0) - (b.start || 0)).at(-1));
   const newest = Math.max(...[cover, ...others].map((s) => s?.end ?? 0)), recent = (s?: Span) => s !== undefined && newest - s.end < 200;
   const rest = others.filter(recent).map((s) => s!.val);

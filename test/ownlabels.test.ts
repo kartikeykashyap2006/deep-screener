@@ -29,3 +29,11 @@ test("a parent named by its ticker is the company itself", () => {
   const read = (symbol?: string) => parseInstance(xml, { accn: "1", form: "10-Q", filed: "2026-02-01" }, "Cinemark Holdings", {}, symbol).facts["us-gaap"].ProfitLoss?.units.USD[0].val;
   assert.deepEqual([read("CNK"), read()], [124, undefined]);
 });
+
+test("debt told only for each half of the company is added up, for a day on which both halves are known", () => {
+  const at = (id: string, end: string, member: string) => `<context id="${id}"><entity><segment><xbrldi:explicitMember dimension="us-gaap:StatementBusinessSegmentsAxis">x:${member}</xbrldi:explicitMember></segment></entity><period><instant>${end}</instant></period></context>`;
+  const debt = (c: string, n: number) => `<us-gaap:LongTermDebt contextRef="${c}" unitRef="usd">${n}</us-gaap:LongTermDebt>`;
+  const xml = `<xbrl>${at("a", "2025-12-31", "MakerMember")}${at("b", "2025-12-31", "BankMember")}${at("c", "2024-12-31", "BankMember")}<unit id="usd"><measure>iso4217:USD</measure></unit>${debt("a", 3)}${debt("b", 4)}${debt("c", 9)}</xbrl>`;
+  const { units } = parseInstance(xml, { accn: "1", form: "10-K", filed: "2026-02-01" }, "", { OwnDebt: ["LongTermDebt@MakerMember", "LongTermDebt@BankMember"] }).facts["us-gaap"].OwnDebt;
+  assert.deepEqual(units.USD.map((f) => [f.end, f.val]), [["2025-12-31", 7]]);
+});

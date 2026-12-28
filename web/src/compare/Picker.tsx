@@ -19,19 +19,21 @@ export const stockUrl = (catalog: IndexEntry[], symbol: string) => {
   return `/${entry && entry.kind !== "etf" ? "stock" : "etf"}/${symbol}`;
 };
 
-/** Search box that hands back a ticker instead of opening a page. With `any`, a ticker we don't list can be used too. */
-export function Picker({ catalog, onPick, label, placeholder = "Add a company or ticker", exclude = [], any, disabled }: { catalog: IndexEntry[]; onPick: (symbol: string) => void; label: string; placeholder?: string; exclude?: string[]; any?: boolean; disabled?: boolean }) {
+/** Search box that hands back a ticker instead of opening a page. With `any`, a ticker we don't list can be used too. With `shares`, GOOG is offered as itself rather than as GOOGL, because its price differs. */
+export function Picker({ catalog, onPick, label, placeholder = "Add a company or ticker", exclude = [], any, shares, disabled }: { catalog: IndexEntry[]; onPick: (symbol: string) => void; label: string; placeholder?: string; exclude?: string[]; any?: boolean; shares?: boolean; disabled?: boolean }) {
   const [text, setText] = useState(""), [open, setOpen] = useState(false), [at, setAt] = useState(0), [arrows, setArrows] = useState(false), id = useId(), list = useRef<HTMLUListElement>(null);
   const { found, there } = useMemo((): { found: { symbol: string; name: string }[]; there?: string } => {
     const all = match(catalog, text), hits = all.filter((c) => !exclude.includes(c.symbol)).slice(0, 7), typed = text.trim().toUpperCase().replace(".", "-");
     // Typing Apple when it's already there would otherwise offer the next best match as if Apple didn't exist.
     const there = all[0] && exclude.includes(all[0].symbol) ? all[0].symbol : exclude.includes(typed) ? typed : undefined;
+    const main = shares && !exclude.includes(typed) && catalog.find((c) => c.aliases.includes(typed));
+    if (main) return { found: [{ symbol: typed, name: `${main.name}, another share of it` }, ...hits] };
     const known = exclude.includes(typed) || catalog.some((c) => c.symbol === typed || c.aliases.includes(typed));
     if (!any || known || !/^[A-Z][A-Z0-9-]{0,9}$/.test(typed)) return { found: hits, there };
     // Goes first when nothing we list really starts with what was typed.
     const own = { symbol: typed, name: "Use this ticker as typed" }, near = hits.some((c) => c.symbol.startsWith(typed) || c.name.toUpperCase().split(/\W+/).some((w) => w.startsWith(typed)));
     return { found: near ? [...hits, own] : [own, ...hits], there };
-  }, [catalog, text, any, exclude.join()]);
+  }, [catalog, text, any, shares, exclude.join()]);
   // With a "already here" note on top, nothing is chosen until the person moves to it.
   const chosen = there && !arrows ? -1 : at;
   useEffect(() => { list.current?.querySelectorAll("[role=option]")[at]?.scrollIntoView({ block: "nearest" }); }, [at]);

@@ -18,10 +18,10 @@ export function needsClassHistory(gaap: Facts): boolean {
 }
 
 export type Get = { text: (file: string, url: string) => Promise<void>; json: (url: string) => Promise<any> };
-/** Saves the newest 10-K and every third one before it: each covers three years. */
-export async function classReports(raw: string, cik: number, recent: any, get: Get, abroad = false): Promise<Report[]> {
+/** Saves the newest 10-K and every third one before it: each covers three years, or only two of what is owned and owed (`balances`). */
+export async function classReports(raw: string, cik: number, recent: any, get: Get, abroad = false, balances = false): Promise<Report[]> {
   const filings = recent.form.map((form: string, i: number) => ({ form, i })).filter((x: any) => x.form === "10-K" || (abroad && /^[24]0-F$/.test(x.form)))
-    .filter((x: any, n: number) => n % (x.form === "40-F" ? 2 : 3) === 0).slice(0, 5) // each covers three years, a Canadian one two;
+    .filter((x: any, n: number) => n % (x.form === "40-F" || balances ? 2 : 3) === 0).slice(0, balances ? 7 : 5) // each covers three years, a Canadian one two;
   const saved: Report[] = [];
   for (const { form, i } of filings) {
     const accn = recent.accessionNumber[i], filed = recent.filingDate[i], folder = folderOf(filerOf(recent, i, cik), accn);

@@ -10,13 +10,21 @@ const PRIVATE = {
 /** Only our own scripts run, and the page can only talk to our own server. Pictures in news may come from elsewhere. */
 const policy = (style: string) => `default-src 'none'; script-src 'self'; style-src ${style}; img-src 'self' https: data:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`;
 const html = (body: string, status = 200) => new Response(body, { status, headers: { ...PRIVATE, "Content-Type": "text/html; charset=utf-8" } });
-const login = (message = "", status = 200) => {
-  const nonce = crypto.randomUUID(), res = html(loginPage(message, nonce), status);
+const login = (next: string, message = "", status = 200) => {
+  const nonce = crypto.randomUUID(), res = html(loginPage(message, nonce, next), status);
   res.headers.set("Content-Security-Policy", policy(`'nonce-${nonce}'`));
   return res;
 };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE });
 const go = (to: string, cookie: string) => new Response(null, { status: 303, headers: { ...PRIVATE, Location: to, "Set-Cookie": cookie } });
+
+/** Where to go after logging in: a page of this app, never another website. */
+function pageOf(text: string, url: URL): string {
+  try {
+    const to = new URL(text, url), path = to.pathname + to.search;
+    return to.origin !== url.origin || path.startsWith("//") || /^\/(login|logout|api|data|assets)(\/|$)/.test(to.pathname) ? "/" : path;
+  } catch { return "/"; }
+}
 
 // Needed before login so the phone can install the app and show its icon.
 const OPEN = new Set(["/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"]);
@@ -31,18 +39,26 @@ async function answer(request: Request, env: Env): Promise<Response> {
 
   if (request.method !== "GET" && request.method !== "HEAD" && !sameSite(request, url)) return json({ error: "Not allowed from another website" }, 403);
   if (path === "/login" && request.method === "POST") {
+    const form = await request.formData().catch(() => new FormData()), next = pageOf(String(form.get("next") ?? "/"), url);
     const who = request.headers.get("CF-Connecting-IP") ?? "local";
     if (env.LOGIN_LIMIT && !(await env.LOGIN_LIMIT.limit({ key: who })).success) {
-      return login("Too many attempts. Wait a minute and try again.", 429);
+      return login(next, "Too many attempts. Wait a minute and try again.", 429);
     }
-    const attempt = String((await request.formData()).get("password") ?? "");
-    if (!(await passwordMatches(env.APP_PASSWORD, attempt))) return login("Wrong password.", 401);
-    return go("/", await sessionCookie(env.APP_PASSWORD));
+    const attempt = String(form.get("password") ?? "");
+    if (!(await passwordMatches(env.APP_PASSWORD, attempt))) return login(next, "Wrong password.", 401);
+    return go(next, await sessionCookie(env.APP_PASSWORD));
   }
   if (!(await isLoggedIn(env.APP_PASSWORD, request.headers.get("Cookie")))) {
-    return path.startsWith("/api/") || path.startsWith("/data/") ? json({ error: "Log in first" }, 401) : login();
+    return path.startsWith("/api/") || path.startsWith("/data/") ? json({ error: "Log in first" }, 401) : login(pageOf(path + url.search, url));
   }
-  if (path === "/logout" && request.method === "POST") return go("/", clearedCookie);
+  if (path === "/logout" && request.method === "POST") {
+    const out = go("/", clearedCookie);
+    // Pages and prices the browser kept to load faster go too.
+    out.headers.set("Clear-Site-Data", '"cache"');
+    return out;
+  }
+  // Left in the address bar after a wrong password.
+  if (path === "/login" || path === "/logout") return new Response(null, { status: 303, headers: { ...PRIVATE, Location: "/" } });
 
   if (path.startsWith("/api/")) {
     const { body, ready, status } = await api(request, url, env);

@@ -178,3 +178,14 @@ test("where only half-years are filed, growth compares the last two full years",
   const v = computeMetrics({ ...blank, today: "2026-12-26", annual, ttm }).values;
   close(v.revenueGrowth, 0.16); close(v.roe, 0.1); // no balance from exactly a year ago, so the latest one alone
 });
+
+test("figures that can't be true are left blank", () => {
+  const v = run({ revenue: [100, -20], netIncome: [5, 5], buybacks: [0, -30] }, { shares: 10, daily: dailyAt(1), monthly: monthlyAt(1, 2020), dividends: [{ date: "2026-05-01", amount: 8000 }] }).values;
+  assert.deepEqual([v.revenueGrowth, v.buybackYield, v.dividendYield, v.dividendPerShare], [null, null, null, null]);
+  const halted = run({ revenue: [100, 120] }, { daily: dailyAt(5).map((d) => ({ ...d, volume: 0 })) }).values;
+  assert.deepEqual([halted.price, halted.fromHigh52, halted.rsi14], [5, null, null]);
+});
+test("a company whose reports are years old still shows its size, from the exchange's share count", () => {
+  const annual = table(["2022-12-31"], { revenue: [100] }), v = computeMetrics({ ...blank, annual, ttm: annual, shares: 50, daily: dailyAt(2) }).values;
+  assert.deepEqual([v.marketCap, v.pe ?? null], [100, null]);
+});

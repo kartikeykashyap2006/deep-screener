@@ -1,6 +1,6 @@
 // Reads the figures straight out of one SEC report (its XBRL "instance" file), in the same
 // shape as the SEC's combined company file. Used when that file is missing a recent report.
-import { OWN_CAPEX_TAG } from "./ownlabels.ts";
+import { OWN_CAPEX_TAG, OWN_DEBT_TAG } from "./ownlabels.ts";
 import { CLASS_TAGS } from "./classes.ts";
 import type { Fact, Facts } from "./statements.ts";
 
@@ -44,18 +44,22 @@ export function parseInstance(xml: string, report: Report, name = "", own: Recor
   }
   // A period counts only when every line is there: part of the total would be worse than none.
   for (const [label, names] of Object.entries(own)) {
-    const periods = new Map<string, { start: string; end: string; unit: string; parts: Map<string, number> }>();
+    const periods = new Map<string, { start?: string; end: string; unit: string; parts: Map<string, number> }>();
     for (const [, tag, attrs, text] of xml.matchAll(/<\w[\w-]*:(\w+)\s([^>]*?)>\s*(-?[\d.]+(?:[eE][+-]?\d+)?)\s*<\//g)) {
-      const part = names.find((n) => n.split("|").includes(tag));
-      if (!part) continue;
+      if (!names.some((n) => n.includes(tag))) continue;
       const context = contexts.get(/contextRef="([^"]+)"/.exec(attrs)?.[1] ?? ""), unit = units.get(/unitRef="([^"]+)"/.exec(attrs)?.[1] ?? "");
-      if (!context?.start || !unit || context.members.length) continue;
+      // "Operating segments" only says that amounts between the parts are still in there.
+      const members = (context?.members ?? []).filter((m) => m !== "us-gaap:OperatingSegmentsMember");
+      // Debt is what is owed on a day; the others are counted over a period.
+      if (!context || !unit || members.length > 1 || !context.start !== (label === OWN_DEBT_TAG)) continue;
+      const called = members.length ? `${tag}@${members[0].split(":").pop()}` : tag, part = names.find((n) => n.split("|").includes(called));
+      if (!part) continue;
       const key = `${context.start} ${context.end} ${unit}`, p = periods.get(key) ?? { start: context.start, end: context.end, unit, parts: new Map() };
       p.parts.set(part, Number(text)); periods.set(key, p);
     }
     for (const { start, end, unit, parts } of periods.values()) if (parts.size === names.length) {
       const sum = [...parts.values()].reduce((a, b) => a + b, 0), val = label === OWN_CAPEX_TAG ? Math.abs(sum) : sum; // some write money spent with a minus sign
-      ((facts["us-gaap"][label] ??= { units: {} }).units[unit] ??= []).push({ start, end, val, accn: report.accn, fy: null, fp: null, form: report.form, filed: report.filed });
+      ((facts["us-gaap"][label] ??= { units: {} }).units[unit] ??= []).push({ ...(start && { start }), end, val, accn: report.accn, fy: null, fp: null, form: report.form, filed: report.filed });
     }
   }
   return { facts, classShares, classFacts };

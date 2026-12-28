@@ -5,11 +5,11 @@ import { day, type Fact, type Facts, type Split } from "./statements.ts";
 
 /** One US label, and what may fill it: best first, looked up period by period. A list inside is a sum. */
 type Source = string | { all: string[][] } | { any: string[][] } | { less: [string, string] };
-type Line = { to: string; from: Source[]; outflow?: boolean; unit?: "perShare" | "shares" };
+type Line = { to: string; from: Source[]; outflow?: boolean; most?: boolean; unit?: "perShare" | "shares" };
 
 const DA = [["AdjustmentsForDepreciationExpense", "DepreciationExpense", "DepreciationPropertyPlantAndEquipment"], ["AdjustmentsForAmortisationExpense", "AmortisationExpense", "AmortisationIntangibleAssetsOtherThanGoodwill"]];
 const LINES: Line[] = [
-  { to: "Revenues", from: ["Revenue", "RevenueFromContractsWithCustomers", "RevenueAndOperatingIncome", { all: [["RevenueFromSaleOfGoods"], ["RevenueFromRenderingOfServices"]] }, "RevenueFromSaleOfGoods", "RevenueFromRenderingOfServices", "RevenueFromRenderingOfTelecommunicationServices", "RevenueFromSaleOfGold"] },
+  { to: "Revenues", from: ["Revenue", "RevenueFromContractsWithCustomers", "RevenueAndOperatingIncome", { all: [["RevenueFromSaleOfGoods"], ["RevenueFromRenderingOfServices"]] }, "RevenueFromSaleOfGoods", "RevenueFromRenderingOfServices", "RevenueFromRenderingOfTelecommunicationServices", "RevenueFromSaleOfGold", "RevenueFromRenderingOfTransportServices"] },
   { to: "InterestIncomeExpenseNet", from: ["InterestRevenueExpense"] },
   { to: "CostOfRevenue", from: ["CostOfSales"] },
   { to: "GrossProfit", from: ["GrossProfit"] },
@@ -31,14 +31,14 @@ const LINES: Line[] = [
   { to: "NetCashProvidedByUsedInOperatingActivities", from: ["CashFlowsFromUsedInOperatingActivities", "CashFlowsFromUsedInOperatingActivitiesContinuingOperations"] },
   { to: "DepreciationDepletionAndAmortization", from: ["AdjustmentsForDepreciationAndAmortisationExpense", "DepreciationAndAmortisationExpense", { all: DA }, "AdjustmentsForDepreciationAndAmortisationExpenseAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss", { any: DA }], outflow: true },
   { to: "ShareBasedCompensation", from: ["AdjustmentsForSharebasedPayments", "ExpenseFromSharebasedPaymentTransactionsWithEmployees"] },
-  { to: "PaymentsToAcquirePropertyPlantAndEquipment", from: ["PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets", "PurchaseOfOtherLongtermAssetsClassifiedAsInvestingActivities"], outflow: true },
+  { to: "PaymentsToAcquirePropertyPlantAndEquipment", from: ["PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets", "PurchaseOfOtherLongtermAssetsClassifiedAsInvestingActivities", "PurchaseOfMiningAssets"], outflow: true },
   { to: "PaymentsToAcquireBusinessesNetOfCashAcquired", from: ["CashFlowsUsedInObtainingControlOfSubsidiariesOrOtherBusinessesClassifiedAsInvestingActivities"] },
   { to: "NetCashProvidedByUsedInInvestingActivities", from: ["CashFlowsFromUsedInInvestingActivities", "CashFlowsFromUsedInInvestingActivitiesContinuingOperations"] },
-  { to: "PaymentsOfDividendsCommonStock", from: ["DividendsPaidToEquityHoldersOfParentClassifiedAsFinancingActivities", "DividendsPaidClassifiedAsFinancingActivities", "DividendsPaidOrdinaryShares"], outflow: true },
+  { to: "PaymentsOfDividendsCommonStock", from: ["DividendsPaidToEquityHoldersOfParentClassifiedAsFinancingActivities", "DividendsPaidClassifiedAsFinancingActivities", "DividendsPaidOrdinaryShares"], outflow: true, most: true },
   { to: "PaymentsForRepurchaseOfCommonStock", from: ["PaymentsToAcquireOrRedeemEntitysShares", "PurchaseOfTreasuryShares"], outflow: true },
   { to: "NetCashProvidedByUsedInFinancingActivities", from: ["CashFlowsFromUsedInFinancingActivities", "CashFlowsFromUsedInFinancingActivitiesContinuingOperations"] },
 
-  { to: "CashAndCashEquivalentsAtCarryingValue", from: ["CashAndCashEquivalents", { all: [["Cash"], ["CashEquivalents"]] }] },
+  { to: "CashAndCashEquivalentsAtCarryingValue", from: ["CashAndCashEquivalents", { all: [["Cash"], ["CashEquivalents", "ShorttermDepositsClassifiedAsCashEquivalents"]] }, "CashAndCashEquivalentsIfDifferentFromStatementOfFinancialPosition", "Cash"] },
   { to: "ShortTermInvestments", from: ["CurrentInvestments", "ShorttermDepositsNotClassifiedAsCashEquivalents"] },
   { to: "AccountsReceivableNetCurrent", from: ["TradeAndOtherCurrentReceivables", "CurrentTradeReceivables"] },
   { to: "InventoryNet", from: ["Inventories"] },
@@ -62,6 +62,8 @@ const LINES: Line[] = [
 ];
 // A bank's "revenue" is its total income after paying interest on deposits, tagged in several ways.
 const BANK_REVENUE: Line = { to: "Revenues", from: ["Revenue", "GrossProfit", "RevenueAndOperatingIncome"] };
+// For those that never state that total: what lending and fees bring in. Never mixed with a stated total, which can count more.
+const BANK_PARTS: Line = { to: "Revenues", from: [{ all: [["InterestRevenueExpense"], ["FeeAndCommissionIncomeExpense", "FeeAndCommissionIncome"]] }] };
 
 const ANNUAL = /^(10-K|20-F|40-F)/;
 const key = (f: Fact) => `${f.start ?? ""}|${f.end}`;
@@ -110,7 +112,8 @@ function gather(facts: Facts, line: Line, units: string[]): Fact[] {
     const found = typeof s === "string" ? read(s)
       : "less" in s ? combine([{ facts: read(s.less[0]), sign: 1 }, { facts: read(s.less[1]), sign: -1 }], true)
       : combine(("all" in s ? s.all : s.any).map((g) => ({ facts: firstOf(g), sign: 1 })), "all" in s);
-    for (const [k, v] of found) if (!chosen.has(k)) chosen.set(k, v);
+    // Equinor files a part of its dividends under the first label.
+    for (const [k, v] of found) if (!chosen.has(k) || (line.most && Math.abs(v[0].val) > 3 * Math.abs(chosen.get(k)![0].val))) chosen.set(k, v);
   }
   return [...chosen.values()].flat().map((f) => (line.outflow ? { ...f, val: Math.abs(f.val) } : f));
 }
@@ -137,6 +140,9 @@ export function ifrsToUs(ifrs: Facts, currency: string, isBank = false): Facts {
   }
   return out;
 }
+
+/** A bank's revenue from its two main sources. */
+export const bankParts = (ifrs: Facts, currency: string): Fact[] => gather(ifrs, BANK_PARTS, [currency]).map(asUs);
 
 /** US-rules facts with the chosen currency in the place of dollars. */
 export function usInCurrency(facts: Facts, currency: string): Facts {

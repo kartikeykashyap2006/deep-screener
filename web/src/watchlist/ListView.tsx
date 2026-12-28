@@ -52,16 +52,26 @@ export function ListView({ list, catalog, quotes, error, view, onView, onList, t
     edit(list.id, (w) => ({ ...w, symbols: w.symbols.filter((x) => x !== s) }));
     tell(`${s} removed from ${list.name}.`, () => edit(list.id, (w) => (w.symbols.includes(s) ? w : { ...w, symbols: [...w.symbols.slice(0, before.indexOf(s)), s, ...w.symbols.slice(before.indexOf(s))] })));
   };
-  const create = () => { const id = newId(); saveUser((d) => ({ watchlists: [...d.watchlists, { id, name: `List ${d.watchlists.length + 1}`, symbols: [] }] })); onList(id); setEditing(true); };
+  const create = () => {
+    // The first free number: after deleting List 3 of 4, counting the lists would give a second List 4.
+    const id = newId(); let n = lists.length + 1;
+    while (lists.some((w) => w.name === `List ${n}`)) n++;
+    saveUser((d) => ({ watchlists: [...d.watchlists, { id, name: `List ${n}`, symbols: [] }] })); onList(id); setEditing(true);
+  };
   const remove = () => {
     saveUser((d) => ({ watchlists: d.watchlists.filter((w) => w.id !== list.id) }));
     onList(lists[at ? at - 1 : 1].id); setEditing(false);
     tell(`${list.name} deleted.`, () => { saveUser((d) => (d.watchlists.some((w) => w.id === list.id) ? {} : { watchlists: [...d.watchlists.slice(0, at), list, ...d.watchlists.slice(at)] })); onList(list.id); });
   };
-  const uncovered = data ? list.symbols.filter((s) => indexOf(data, s) < 0) : [];
+  /** Second share classes, such as GOOG, with the ticker the company's figures are under. */
+  const others = data ? list.symbols.flatMap((s): [string, string][] => { const c = catalog.find((c) => c.aliases.includes(s)); return c && indexOf(data, s) < 0 && indexOf(data, c.symbol) >= 0 ? [[s, c.symbol]] : []; }) : [];
+  const uncovered = data ? list.symbols.filter((s) => indexOf(data, s) < 0 && !others.some(([o]) => o === s)) : [];
   const starters = ["AAPL", "MSFT", "KO", "JPM", "JNJ", "SPY"].filter((s) => !list.symbols.includes(s));
+  const pills = useRef<HTMLDivElement>(null);
+  // With several lists on a phone, the open one can sit past the edge.
+  useEffect(() => { const box = pills.current, on = box?.querySelector<HTMLElement>("[aria-pressed=true]"); if (box && on) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }, [list.id]);
   return <>
-    <div className="wl-lists" role="group" aria-label="Your lists">
+    <div ref={pills} className="wl-lists" role="group" aria-label="Your lists">
       {lists.map((w) => <button key={w.id} type="button" className="wl-list" aria-pressed={w.id === list.id} onClick={() => { onList(w.id); setOpen(null); }}>{w.name} <span className="dim">{w.symbols.length}</span></button>)}
       <button type="button" className="wl-list" onClick={create}>+ New list</button>
     </div>
@@ -77,7 +87,7 @@ export function ListView({ list, catalog, quotes, error, view, onView, onList, t
       </div>
     )}
     <div className="wl-tools">
-      <Picker catalog={catalog} any label={`Add to ${list.name}`} exclude={list.symbols} onPick={add} />
+      <Picker catalog={catalog} any shares label={`Add to ${list.name}`} exclude={list.symbols} onPick={add} />
       {list.symbols.length > 0 && <>
         {key === "prices" && !editing && <label className="wl-order"><span className="dim">Order</span> <select aria-label="Order" value={order} onChange={(e) => setOrder(e.target.value as Order)}><option value="mine">My order</option><option value="up">Biggest rise today</option><option value="down">Biggest fall today</option><option value="name">Ticker</option></select></label>}
         {list.symbols.length > 1 && <button type="button" onClick={() => go(`/compare?s=${list.symbols.slice(0, 6).join(",")}`)}>Compare{list.symbols.length > 6 ? " first 6" : ""}</button>}
@@ -123,6 +133,7 @@ export function ListView({ list, catalog, quotes, error, view, onView, onList, t
         </ul>
       ) : data ? <>
         {rows.length > 0 && <MetricTable data={data} rows={rows} columns={columns} extra={extra} sort={sort} onSort={setSort} caption={`${list.name}: ${VIEWS[key][0]}`} />}
+        {others.map(([s, main]) => <p key={s} className="dim small"><Link to={linkTo(s)}>{s}</Link> {fixed(quotes[s]?.price)} is another share of {nameOf(main)}, so its figures are under <Link to={linkTo(main)}>{main}</Link>.</p>)}
         {uncovered.length > 0 && <p className="dim small">Only prices are available for {uncovered.map((s, i) => <span key={s}>{i > 0 && ", "}<Link to={linkTo(s)}>{s}</Link> {fixed(quotes[s]?.price)}</span>)}.</p>}
       </> : dataError ? <Failed error="Key numbers aren't available right now." retry={retry} /> : <Loading />}
       <p className="dim small">{asOf(quotes, list.symbols)}{key !== "prices" && data && ". Other figures come from company filings and the latest saved closing prices"}</p>

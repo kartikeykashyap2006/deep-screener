@@ -10,7 +10,7 @@ export const instanceName = (names: string[]): string | null =>
   names.find((n) => n.endsWith("_htm.xml")) ?? names.find((n) => /-\d{8}\.xml$/.test(n)) ?? null;
 
 /** Saves any of the last four reports whose figures are missing. Returns what couldn't be read. */
-export async function saveReports(raw: string, cik: number, recent: any, facts: Record<string, Facts>, get: Get, ownLabels = false): Promise<string[]> {
+export async function saveReports(raw: string, cik: number, recent: any, facts: Record<string, Facts>, get: Get, ownLabels = false, ownDebt = false): Promise<string[]> {
   const have = new Set<string>(), problems: string[] = [];
   for (const tag of ["NetIncomeLoss", "ProfitLoss", "Assets", "StockholdersEquity", "IncomeTaxExpenseBenefit"]) {
     for (const list of Object.values(facts["us-gaap"]?.[tag]?.units ?? {})) for (const f of list) have.add(f.accn);
@@ -35,7 +35,7 @@ export async function saveReports(raw: string, cik: number, recent: any, facts: 
     } catch (e) { problems.push((e as Error).message); }
   }
   if (ownLabels || needsClassHistory(facts["us-gaap"] ?? {})) {
-    const yearly = await classReports(raw, cik, recent, get, ownLabels);
+    const yearly = await classReports(raw, cik, recent, get, ownLabels, ownDebt);
     saved.push(...yearly.filter((y) => !saved.some((s) => s.accn === y.accn)));
   }
   writeFileSync(`${raw}/reports/${cik}.json`, JSON.stringify(saved));

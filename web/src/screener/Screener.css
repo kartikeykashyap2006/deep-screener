@@ -1,7 +1,7 @@
 .scr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .scr .mt { margin: 0; } .scr h3 { margin: 0; font-size: 1rem; }
 .scr-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
-.scr-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.scr-title { display: flex; align-items: center; gap: 10px; min-width: 0; } .scr-title h1, .scr-mine { min-width: 0; overflow-wrap: anywhere; }
 .scr-name { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; margin-left: -8px; border-color: transparent; text-align: left; } .scr-name > span[aria-hidden] { color: var(--dim); }
 .scr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .scr-line { margin-top: -8px; }

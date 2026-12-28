@@ -1,10 +1,10 @@
 import { fixScales } from "../pipeline/scales.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dropFalseZeros, fixSlips } from "../pipeline/company.ts";
+import { dropFalseZeros, fixSlips, thousandfold } from "../pipeline/company.ts";
 import { parseInstance } from "../pipeline/instance.ts";
 import { tidyName } from "../pipeline/names.ts";
-import { buildStatements, type Fact, type Facts, ownReports } from "../pipeline/statements.ts";
+import { currentShares, buildStatements, type Fact, type Facts, ownReports } from "../pipeline/statements.ts";
 
 let n = 0;
 const fact = (start: string | undefined, end: string, val: number, form: string, filed: string, fy = 2025): Fact => ({ ...(start && { start }), end, val, form, filed, fy, fp: null, accn: `${form}-${filed}-${n++ && ""}` });
@@ -228,4 +228,44 @@ test("profit that partly belongs to others is given without their part", () => {
   const both = { ...rest, ProfitLoss: usd(flows(10)), NetIncomeLossAttributableToNoncontrollingInterest: usd(flows(3)) } as typeof facts;
   const own = buildStatements({ ...rest, NetIncomeLoss: usd(flows(7)) } as typeof facts, [])!;
   assert.deepEqual(buildStatements(both, [])!.annual.rows.netIncome, own.annual.rows.netIncome);
+});
+
+test("a share count a thousand times off is put right, but few shares before a listing stay", () => {
+  const t = (sharesDiluted: number[], netIncome: number[], epsDiluted: number[]) => { const x = { labels: [], ends: [], rows: { sharesDiluted, netIncome, epsDiluted } }; thousandfold(x); return [x.rows.sharesDiluted, x.rows.epsDiluted]; };
+  assert.deepEqual(t([100, 105_000, 110], [200, 210, 220], [2, 0.002, 2]), [[100, 105, 110], [2, 2, 2]]);
+  assert.deepEqual(t([17, 17_000], [-34_000, 17_000], [-2, 1]), [[17_000, 17_000], [-2, 1]]);
+  assert.deepEqual(t([17, 17_000], [-34, 17_000], [-2, 1]), [[17, 17_000], [-2, 1]]);
+});
+
+const owed = (...list: number[]) => usd(list.map((v, i) => fact(undefined, ["2024-12-31", "2025-12-31"][i], v, "10-K", ["2025-02-01", "2026-02-01"][i])));
+const debt = (more: Facts) => buildStatements({ ...facts, Assets: owed(5000, 5000), Liabilities: owed(4000, 4000), ...more }, [])!.annual.rows.totalDebt;
+test("the same debt under two labels counts once", () => {
+  // The part due soon, filed again as short-term borrowing. Really different amounts are added.
+  assert.deepEqual(debt({ LongTermDebtNoncurrent: owed(900, 900), LongTermDebtCurrent: owed(100, 100), ShortTermBorrowings: owed(100, 60) }), [1000, 1060]);
+  // All of it is due within a year, and the total repeats it.
+  assert.deepEqual(debt({ LongTermDebtCurrent: owed(200, 200), DebtInstrumentCarryingAmount: owed(201, 201) }), [200, 200]);
+  // "Notes and loans payable" as the whole debt, not a short-term loan.
+  assert.deepEqual(debt({ LongTermDebt: owed(1000, 1000), NotesAndLoansPayable: owed(1000, 800) }), [1000, 1000]);
+});
+test("a newest report that puts another year's figure on an old date is not believed", () => {
+  const year = (y: number, val: number, filed: number) => fact(`${y}-01-01`, `${y}-12-31`, val, "10-K", `${filed}-02-01`, y);
+  const profit = [year(2023, -25, 2024), year(2023, -25, 2025), year(2024, 14, 2025), year(2025, 150, 2026), year(2023, 150, 2026)];
+  assert.deepEqual(buildStatements({ NetIncomeLoss: usd(profit) }, [])!.annual.rows.netIncome, [-25, 14, 150]);
+});
+test("the years before a listing come from the offering papers until there is a yearly report", () => {
+  const offer = [fact("2024-01-01", "2024-12-31", 80, "S-1", "2026-03-01", 2026), fact("2025-01-01", "2025-12-31", 100, "S-1", "2026-03-01", 2026)];
+  const quarters = [fact("2025-01-01", "2025-03-31", 20, "10-Q", "2026-05-01", 2026), fact("2026-01-01", "2026-03-31", 30, "10-Q", "2026-05-01", 2026)];
+  const { annual, ttm } = buildStatements({ NetIncomeLoss: usd([...offer, ...quarters]) }, [])!;
+  assert.deepEqual([annual.labels, annual.rows.netIncome, ttm.rows.netIncome], [["FY 2024", "FY 2025"], [80, 100], [110]]);
+});
+test("earnings filed in cents or without their minus sign are put right", () => {
+  const years = [2023, 2024, 2025], yearly = (vals: number[], unit = "USD") => usd(years.map((y, i) => fact(`${y}-01-01`, `${y}-12-31`, vals[i], "10-K", `${y + 1}-02-01`, y)), unit);
+  const run = (profit: number[], each: number[]) => buildStatements({ NetIncomeLoss: yearly(profit), EarningsPerShareDiluted: yearly(each, "USD/shares"), WeightedAverageNumberOfDilutedSharesOutstanding: yearly([1e8, 1e8, 1e8], "shares") }, [])!.annual.rows;
+  assert.deepEqual(run([5e7, 6e7, 7e7], [50, 60, 70]).epsDiluted, [0.5, 0.6, 0.7]);
+  assert.deepEqual(run([-5e7, -6e7, 7e7], [-0.5, 0.6, 0.7]).epsDiluted, [-0.5, -0.6, 0.7]);
+});
+test("a partnership's units count as its shares, and a date still to come does not", () => {
+  const units = (end: string, val: number, filed: string) => fact(undefined, end, val, "10-Q", filed, 2026);
+  assert.equal(currentShares({}, { LimitedPartnersCapitalAccountUnitsOutstanding: usd([units("2026-09-30", 105, "2026-11-05")], "shares") }, []), 105);
+  assert.equal(currentShares({ EntityCommonStockSharesOutstanding: usd([units("2033-10-31", 195, "2023-11-08"), units("2026-11-10", 261, "2026-11-12")], "shares") }, {}, []), 261);
 });

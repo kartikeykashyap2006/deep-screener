@@ -7,7 +7,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { usdRate } from "./fx.ts";
 import { askSec } from "./update.ts";
 import { OWN_TAGS, ownLabels } from "./ownlabels.ts";
-import { ifrsToUs, joinHistory, ownSplits, reportingCurrency, rulebook, usInCurrency } from "./ifrs.ts";
+import { bankParts, ifrsToUs, joinHistory, ownSplits, reportingCurrency, rulebook, usInCurrency } from "./ifrs.ts";
 import { mergeFacts, parseInstance, type Report } from "./instance.ts";
 import { instanceName } from "./reports.ts";
 import { buildStatements, day, type Facts, type Split, type Table } from "./statements.ts";
@@ -117,7 +117,7 @@ function ratioAt(text: string, index: number, length: number): number | null {
   // Units and certificates that bundle several shares can't be read from this sentence alone.
   if (!/^[^.;,]{0,90}?\b(?:shares?|stock)\b/i.test(rest) || /^[^.;,]{0,60}?\b(?:units?|CPOs?|certificates?|depos[ia]t[ao]ry|warrants?|notes?|preference|receipts?)\b/i.test(rest)) return null;
   // "every ten ADSs representing one share" turns the ratio around.
-  const count = new RegExp(`\\b(?:each|every)\\s+([\\w./-]+(?:\\s+\\(\\d+\\))?)\\s+(?:${RECEIPT}(?:\\s*\\([^)]*\\))?,?\\s*)?(?:each\\s+)?$`, "i").exec(before);
+  const count = new RegExp(`\\b(?:each|every)\\s+([\\w./-]+?(?:\\s*\\(\\d+\\))?)\\s+(?:${RECEIPT}(?:\\s*\\([^)]*\\))?,?\\s*)?(?:each\\s+)?$`, "i").exec(before);
   // So does "13 of which represent 10 shares" and "25,480,585 ADSs equivalent to 50,961,170 shares".
   const many = new RegExp(`(?:^|\\s)([\\d,]+|two|three|four|five|ten|twenty)(?:\\s+of\\s+which|\\s+${RECEIPT})(?:\\s+of\\s+which)?,?\\s*\\(?(?:which\\s+)?$`, "i").exec(before);
   const per = quantity(count?.[1] ?? "")?.value ?? quantity(many?.[1] ?? "")?.value ?? 1;
@@ -290,7 +290,13 @@ export async function buildForeign({ facts: given, company, splits }: { facts: R
 
   const listed = ownSplits(us, splits);
   const lastFiled = Math.max(...["NetIncomeLoss", "Assets", "EarningsPerShareBasic"].flatMap((t) => Object.values(us[t]?.units ?? {}).flat()).map((f) => day(f.filed)), 0);
-  const built = buildStatements(us, listed, bank, false, sicOf(company.cik).startsWith("6"));
+  const build = () => buildStatements(us, listed, bank, false, sicOf(company.cik).startsWith("6"));
+  let built = build();
+  // Nothing stated for years, or only a sliver smaller than the profit.
+  if (bank && main === "ifrs" && built?.annual.rows.revenue.every((v, i, all) => i < all.length - 3 || v === null || (built!.annual.rows.netIncome?.[i] ?? 0) > 1.5 * v)) {
+    const parts = bankParts(ifrs, currency);
+    if (parts.length) { us.Revenues = { units: { USD: parts } }; built = build(); }
+  }
   if (!built || !built.annual.labels.length) return null;
   const { annual } = built;
   // Growth over the 12 months before, taken before any change of share basis below.

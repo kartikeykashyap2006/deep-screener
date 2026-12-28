@@ -102,7 +102,9 @@ export function beta(stock: Bar[], market: Bar[]): Value {
   }
   if (x.length < 24) return null;
   const mx = mean(x), my = mean(y), spread = x.reduce((s, v) => s + (v - mx) ** 2, 0);
-  return spread ? x.reduce((s, v, i) => s + (v - mx) * (y[i] - my), 0) / spread : null;
+  const b1 = spread ? x.reduce((s, v, i) => s + (v - mx) * (y[i] - my), 0) / spread : null;
+  // One month in which the price rose a hundredfold decides everything, and says nothing about the market.
+  return b1 !== null && Math.abs(b1) <= 10 ? b1 : null;
 }
 
 /** Month-end close nearest to a date. Bars are dated at the start of their month. */
@@ -223,6 +225,8 @@ export function computeMetrics(x: Input): Output {
     const volumes = daily.map((d) => d.volume);
     if (n >= 20) { v.avgVolume = mean(volumes.slice(-63)); v.avgValueTraded = mean(daily.slice(-63).map((d) => d.volume * d.close)); }
     if (n >= 21) v.relVolume = divide(volumes[n - 1], mean(volumes.slice(-64, -1)));
+    // Trading has been halted for a month: a price that can't move has no trend, and isn't "at its low".
+    if (n >= 21 && !volumes.slice(-21).some((s) => s > 0)) for (const k of ["change1D", "return1W", "return1M", "fromHigh52", "fromLow52", "vsSma50", "vsSma200", "volatility1Y", "rsi14", "relVolume"]) v[k] = null;
     v.beta = x.monthly && x.market ? beta(x.monthly, x.market) : null;
   }
 
@@ -231,8 +235,8 @@ export function computeMetrics(x: Input): Output {
   const years = (k: string): Value[] => at.map((i) => (i === null ? null : x.annual.rows[k]?.[i] ?? null));
   const latest = [x.annual.ends.at(-1), x.quarterly.ends.at(-1), x.ttm.ends[0]].filter(Boolean).sort().at(-1) ?? "";
   v.yearsOfData = x.annual.ends.length;
-  // No statements at all: the exchange's share count still gives the size.
-  if (!latest && known(price) && known(x.shares) && known(adr) && adr > 0) { v.sharesOutstanding = x.shares / adr; v.marketCap = price * v.sharesOutstanding; }
+  // No statements, or old ones only: the exchange's share count still gives the size.
+  if ((!latest || days(latest, x.today) > 548) && known(price) && known(x.shares) && known(adr) && adr > 0) { v.sharesOutstanding = x.shares / adr; v.marketCap = price * v.sharesOutstanding; }
   if (!latest || days(latest, x.today) > 548) { notes.push("stale statements"); return { values: v, series, notes }; }
 
   const t = (k: string): Value => x.ttm.rows[k]?.[0] ?? null;
@@ -307,10 +311,15 @@ export function computeMetrics(x: Input): Output {
   // Caterpillar and GM leave the debt lines out of their quarterly reports. A yearly report under
   // 400 days old that shows debt, or real interest, beats reading that silence as "no debt".
   const debtNow = (): Value => {
-    if (known(t("totalDebt")) || x.isBank) return t("totalDebt");
+    if (x.isBank) return t("totalDebt");
     const end = x.annual.ends.at(-1), recent = end !== undefined && days(end, latest) < 400;
     const yearly = (k: string): Value => (recent ? x.annual.rows[k]?.at(-1) ?? null : null);
     const guess = debtFrom((k) => t(k) ?? (k === "interestExpense" ? yearly(k) : null)), quarter = lastDebt();
+    // Omega Healthcare's quarterly reports label a credit line and nothing else. Half the debt gone, while the company
+    // owes about as much as before and pays interest that only fits the old amount: the rest is missing.
+    const now = t("totalDebt") ?? guess ?? quarter, was = yearly("totalDebt"), owes = t("totalLiabilities"), owed = yearly("totalLiabilities"), pays = Math.abs(t("interestExpense") ?? 0);
+    if (known(now) && now > 0 && known(was) && now < was / 2 && known(owes) && known(owed) && owed - owes < 0.6 * (was - now) && pays > 0.12 * now && pays < 0.08 * was) return was;
+    if (known(t("totalDebt"))) return t("totalDebt");
     // T-Mobile gives only the part due soon in quarterly reports. Far below the year's total means the rest is missing.
     if (known(guess) && guess > 0 && !known(t("longDebt")) && (yearly("longDebt") ?? 0) > 0 && guess < 0.6 * (yearly("totalDebt") ?? 0)) return quarter ?? yearly("totalDebt");
     if (guess !== 0) return guess ?? quarter ?? yearly("totalDebt");
@@ -359,6 +368,7 @@ export function computeMetrics(x: Input): Output {
   for (const n of [5, 10]) v[`fcfCagr${n}`] = cagr(fcf, n);
   v.sharesCagr5 = cagr(shares, 5);
   v.sharesChange10 = growth(shares[0] ?? null, shares[10] ?? null);
+  if (Math.abs(v.sharesChange10 ?? 0) > 100) v.sharesChange10 = null; // a shell that became another company
   v.peg = known(v.epsCagr5) && v.epsCagr5 > 0 ? divide(v.pe, v.epsCagr5 * 100) : null;
 
   // ---- Profitability
@@ -405,6 +415,9 @@ export function computeMetrics(x: Input): Output {
     v.dividendPerShare = active ? lastYear : null;
     v.dividendYield = active ? divide(lastYear, price) : null;
     v.payoutRatio = active ? divide(lastYear, epsUsd) : null;
+    // A hole in the price site's list, over three times the usual wait: the company's own total for the year is better (Gladstone Investment).
+    const told = x.adrRatio === undefined ? t("dividendPerShare") : null, gaps = regular.slice(-14).map((d, i, all) => (i ? days(all[i - 1].date, d.date) : 0)).slice(1), wait = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
+    if (known(told) && known(price) && lastYear < told / 2 && told < price * 0.3 && gaps.length > 5 && Math.max(...gaps.slice(-4)) > 3 * wait) { v.dividendPerShare = told; v.dividendYield = told / price; v.payoutRatio = divide(told, epsUsd); }
     // The dividend list can go back further than the prices. Its first year may be incomplete.
     const firstPaid = regular[0]?.date ?? "", since = firstPaid && firstPaid < x.monthly[0].date ? `${firstPaid.slice(0, 4)}-02` : x.monthly[0].date;
     paidByYear = dividendYears(regular, since, x.today);
@@ -449,7 +462,19 @@ export function computeMetrics(x: Input): Output {
   }
   v.ebit = usd(ebitNow); // for the joint rank only
   // More than 30% of the share price paid out in a year is a company handing back its money, not a yield.
+  // More than the whole price dates from before a merger of shares that the price site didn't restate.
+  if (known(v.dividendYield) && v.dividendYield > 1) v.dividendPerShare = v.payoutRatio = null;
   if (known(v.dividendYield) && v.dividendYield > 0.3) v.dividendYield = null;
+  // Sales below zero are a bank's or fund's losses on what it holds, so there is no growth rate to speak of.
+  for (const k of ["revenueGrowth", "revenueGrowthQ", "revenueWorstYear"]) if (known(v[k]) && v[k] < -1) v[k] = null;
+  // These can't be negative. Below zero, two lines of the report don't belong together.
+  for (const k of ["quickRatio", "buybackYield", "rndToRevenue"]) if (known(v[k]) && v[k] < 0) v[k] = v[k] > -0.001 ? 0 : null;
+  // Ten years of profits per share grow without limit when each share stands for thousands of old ones, and can add up to almost nothing.
+  if (known(v.pe10) && (v.pe10 < 0.5 || v.pe10 > 1000)) v.pe10 = null;
+  // A hundredfold change starts from next to nothing, so the percentage says nothing either.
+  for (const k of ["revenueGrowth", "revenueGrowthQ", "epsGrowth", "epsGrowthQ"]) if (known(v[k]) && Math.abs(v[k]) > 100) v[k] = null;
+  // More cash than sales is money that clients of a broker or payment firm keep with it.
+  if (financial && known(v.fcfMargin) && v.fcfMargin > 1) v.fcfMargin = v.pfcf = v.fcfYield = null;
   // A foreign listing with a yield this small and no payments in its own reports: the price site missed most of them.
   if (x.adrRatio !== undefined && !known(out) && known(v.dividendYield) && v.dividendYield < 0.001) for (const k of ["dividendYield", "dividendPerShare", "payoutRatio", "dividendYearsPaid", "dividendYearsGrown", "dividendRaisedYears10", "dividendCagr5", "dividendCagr10"]) v[k] = null;
   return { values: v, series, notes, worked: { totalDebt: debt, ebit: ebitNow, ebitda } };

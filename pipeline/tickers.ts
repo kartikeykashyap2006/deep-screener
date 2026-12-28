@@ -2,7 +2,7 @@
 const EXTRA = /-(P[A-Z]?|W[A-Z]?|WT|U|UN|R|RT)$/;
 const CLASSES = new Set(["GOOGL"]); // looks like a preferred share, is not
 // Bonds and exchange-traded notes listed under a plain ticker, with no share behind them.
-const NOTES = new Set("BIPH BIPI BIPJ ATHS TVE TVC NRUC TCPA GLDI ENO EAI EMP ELC IPB KTN KTH JBK GJH PYT GJO GJP GJR GJS GJT CTGG ATMP AMUB GPJA ENJ".split(" "));
+const NOTES = new Set("BIPH BIPI BIPJ ATHS TVE TVC NRUC TCPA GLDI ENO EAI EMP ELC IPB KTN KTH JBK GJH PYT GJO GJP GJR GJS GJT CTGG ATMP AMUB GPJA ENJ MHLA MHNC BNH BNJ".split(" "));
 // Banks and subsidiaries whose every listing is such a note, found by one of them.
 const ISSUERS = ["ATMP", "AMUB", "GLDI", "CTGG"];
 

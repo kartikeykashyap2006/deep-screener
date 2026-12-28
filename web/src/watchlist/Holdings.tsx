@@ -1,15 +1,17 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { IndexEntry, Value } from "../../../shared/types.ts";
 import { Picker } from "../compare/Picker.tsx";
-import { fixed, percent } from "../format.ts";
+import { fixed, percent, portion } from "../format.ts";
 import { Link } from "../nav.tsx";
 import { indexOf, useScreener } from "../screenerData.ts";
-import { newId, saveUser, useUser } from "../store.ts";
+import { getUser, newId, saveUser, useUser } from "../store.ts";
 import { Change, downloadCsv, Empty } from "../ui.tsx";
-import { positions, readHoldings, split, totals, type Holding } from "./portfolio.ts";
+import { amount, notYetIn, positions, readHoldings, split, totals, type Holding } from "./portfolio.ts";
 import { asOf, dayChange, type Quotes } from "./quotes.ts";
 
-const number = (t: string) => { const v = Number(t.replace(/[$,\s]/g, "")); return t.trim() && Number.isFinite(v) && v >= 0 ? v : null; };
+/** Far more than a person holds, and still quick to show and to share between devices. */
+const MOST = 1000;
+const number = (t: string) => { const v = amount(t); return v !== null && v >= 0 ? v : null; };
 const money = (v: Value) => (v === null ? "–" : `${v < 0 ? "-" : ""}$${fixed(Math.abs(v))}`);
 const Signed = ({ value, ratio }: { value: Value; ratio?: Value }) => value === null ? <span className="dim">–</span> : <span className={value > 0 ? "up" : value < 0 ? "down" : "dim"}>{value > 0 ? "+" : ""}{money(value)}{ratio !== undefined && ratio !== null && ` (${percent(ratio, 1, true)})`}</span>;
 
@@ -23,10 +25,11 @@ export function HoldingsTab({ catalog, quotes, error, tell, linkTo, nameOf }: { 
   }, [rows, data, catalog]);
   const load = async (f: File | undefined) => {
     if (!f) return;
-    const { found, skipped, problem } = readHoldings(await f.text());
-    setProblem(problem ?? (skipped ? `${skipped} ${skipped === 1 ? "line was" : "lines were"} left out: no ticker or share count.` : ""));
-    if (!found.length) return;
-    const added = found.map((h) => ({ ...h, id: newId() })), ids = new Set(added.map((h) => h.id));
+    const { found, skipped, problem } = readHoldings(await f.text()), have = getUser().holdings, fresh = notYetIn(have, found), known = found.length - fresh.length;
+    const fit = fresh.slice(0, Math.max(0, MOST - have.length)), over = fresh.length - fit.length, lines = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "line was" : "lines were"}`;
+    setProblem(problem ?? [skipped && `${lines(skipped)} left out: no ticker or share count.`, known && `${lines(known)} already in your holdings, so not added again.`, over && `${lines(over)} left out: there's room for ${MOST.toLocaleString("en-US")} holdings.`].filter(Boolean).join(" "));
+    if (!fit.length) return;
+    const added = fit.map((h) => ({ ...h, id: newId() })), ids = new Set(added.map((h) => h.id));
     saveUser((d) => ({ holdings: [...d.holdings, ...added] }));
     tell(`${added.length} ${added.length === 1 ? "holding" : "holdings"} added from the file.`, () => saveUser((d) => ({ holdings: d.holdings.filter((h) => !ids.has(h.id)) })));
   };
@@ -59,18 +62,21 @@ export function HoldingsTab({ catalog, quotes, error, tell, linkTo, nameOf }: { 
         <tbody>{rows.map((r) => (
           <tr key={r.id}><th scope="row"><Link to={linkTo(r.symbol)}><b>{r.symbol}</b><span className="dim small">{nameOf(r.symbol)}</span></Link></th>
             <td><b>{money(r.value)}</b></td><td><Signed value={r.day} /> <Change value={dayChange(quotes[r.symbol])} /></td><td><Signed value={r.gain} ratio={r.gainRatio} /></td>
-            <td>{percent(r.value !== null && sum.value ? r.value / sum.value : null, 1)}</td><td>{fixed(r.price)}</td><td>{r.shares.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td><td>{fixed(r.cost)}</td><td><button type="button" className="quiet" aria-label={`Edit ${r.symbol}`} onClick={() => setForm({ id: r.id, symbol: r.symbol, shares: r.shares, cost: r.cost, ...(r.date && { date: r.date }) })}>Edit</button></td></tr>
+            <td>{portion(r.value !== null && sum.value ? r.value / sum.value : null)}</td><td>{fixed(r.price)}</td><td>{r.shares.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td><td>{fixed(r.cost)}</td><td><button type="button" className="quiet" aria-label={`Edit ${r.symbol}`} onClick={() => setForm({ id: r.id, symbol: r.symbol, shares: r.shares, cost: r.cost, ...(r.date && { date: r.date }) })}>Edit</button></td></tr>
         ))}</tbody>
       </table>
     </div>
     <p className="dim small">{asOf(quotes, holdings.map((h) => h.symbol))}. In US dollars, without dividends, fees or tax.</p>
     {groups.length > 0 && <section className="wl-split" aria-labelledby="wl-split"><h2 id="wl-split">Split by sector</h2>
-      <ul>{groups.map(([name, value, share]) => <li key={name}><span>{name}</span><i aria-hidden="true"><i style={{ width: `${(value / top) * 100}%` }} /></i><span><b>{percent(share, 1)}</b> <span className="dim">{money(value)}</span></span></li>)}</ul></section>}
+      <ul>{groups.map(([name, value, share]) => <li key={name}><span>{name}</span><i aria-hidden="true"><i style={{ width: `${(value / top) * 100}%` }} /></i><span><b>{portion(share)}</b> <span className="dim">{money(value)}</span></span></li>)}</ul></section>}
   </>;
 }
 
 function HoldingForm({ start, catalog, onClose, onRemove }: { start?: Holding; catalog: IndexEntry[]; onClose: () => void; onRemove: (h: Holding) => void }) {
   const [symbol, setSymbol] = useState(start?.symbol ?? ""), [shares, setShares] = useState(start ? String(start.shares) : ""), [cost, setCost] = useState(start?.cost != null ? String(start.cost) : ""), [date, setDate] = useState(start?.date ?? "");
+  // Pressing Edit far down the list would otherwise open the form out of sight.
+  const box = useRef<HTMLFormElement>(null);
+  useEffect(() => { box.current?.scrollIntoView({ block: "nearest" }); box.current?.focus({ preventScroll: true }); }, []);
   const n = number(shares), c = number(cost), ready = symbol !== "" && !!n && (cost.trim() === "" || c !== null);
   const hint = shares.trim() && !n ? "Write the number of shares as a plain number, such as 10 or 2.5." : cost.trim() && c === null ? "Write the cost as a plain number, such as 150.25, or leave it empty." : "";
   const save = (e: FormEvent) => {
@@ -81,8 +87,8 @@ function HoldingForm({ start, catalog, onClose, onRemove }: { start?: Holding; c
     onClose();
   };
   return (
-    <form className="card wl-form" onSubmit={save} aria-label={start ? `Edit ${start.symbol}` : "Add a holding"}>
-      <div className="wl-field">{symbol ? <><span>Company or fund</span><span className="wl-chosen"><b>{symbol}</b>{!start && <button type="button" onClick={() => setSymbol("")}>Change</button>}</span></> : <><span>Company or fund</span><Picker catalog={catalog} any label="Company or fund" placeholder="Name or ticker" onPick={setSymbol} /></>}</div>
+    <form ref={box} tabIndex={-1} className="card wl-form" onSubmit={save} aria-label={start ? `Edit ${start.symbol}` : "Add a holding"}>
+      <div className="wl-field">{symbol ? <><span>Company or fund</span><span className="wl-chosen"><b>{symbol}</b>{!start && <button type="button" onClick={() => setSymbol("")}>Change</button>}</span></> : <><span>Company or fund</span><Picker catalog={catalog} any shares label="Company or fund" placeholder="Name or ticker" onPick={setSymbol} /></>}</div>
       <label>Shares<input inputMode="decimal" autoComplete="off" value={shares} onChange={(e) => setShares(e.target.value)} /></label>
       <label>Average cost per share<input inputMode="decimal" autoComplete="off" placeholder="Optional" value={cost} onChange={(e) => setCost(e.target.value)} /></label>
       <label>Date bought<input type="date" max={new Date().toLocaleDateString("en-CA")} value={date} onChange={(e) => setDate(e.target.value)} /></label>

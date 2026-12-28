@@ -60,7 +60,7 @@ function More({ children, active }: { children: ReactNode; active: boolean }) {
 class Guard extends Component<{ children: ReactNode }, { broke: boolean }> {
   state = { broke: false };
   static getDerivedStateFromError() { return { broke: true }; }
-  render() { return this.state.broke ? <Failed error="Something went wrong on this page." retry={() => location.reload()} /> : this.props.children; }
+  render() { return this.state.broke ? <Failed error={navigator.onLine ? "Something went wrong on this page." : "You're offline, and this page hasn't been opened yet. Try again when the connection is back."} retry={() => { if (navigator.onLine) location.reload(); }} /> : this.props.children; }
 }
 
 /** For extras that should simply be missing if they fail. */
@@ -107,7 +107,7 @@ export function App() {
       case "etfs": return <EtfList />;
       case "insider-buying": return <InsiderBuying />;
       case "investors": return symbol ? <InvestorPage key={symbol} id={symbol} companies={companies} /> : <Investors />;
-      case "etf": if (symbol) return <EtfPage key={symbol} symbol={symbol.toUpperCase()} />; break;
+      case "etf": if (symbol) return <EtfPage key={symbol} symbol={symbol.toUpperCase().replace(".", "-")} />; break;
       case "stock": if (symbol) return error ? <Failed error={error} retry={retry} /> : <Stock key={symbol} symbol={symbol} tab={tab} companies={companies} />;
     }
     return <p className="notice">That page doesn't exist. <Link to="/">Go to the home page</Link></p>;

@@ -1,7 +1,8 @@
 // Companies that file their capital spending, sales or operating cash flow under names of their own, which the SEC's combined file leaves out.
 // It is read from the reports themselves. Where several lines make up the total, all of them are listed and added.
-// A "|" separates names used in different years.
-export const OWN_CAPEX_TAG = "OwnCapitalSpending", OWN_SALES_TAG = "OwnSales", OWN_CASH_TAG = "OwnOperatingCash", OWN_INTEREST_TAG = "OwnInterest", OWN_DEPRECIATION_TAG = "OwnDepreciation";
+// A "|" separates names used in different years. "Name@Member" is the figure for one part of the company, for those that split
+// their balance sheet into a manufacturer and its lending arm and give no total.
+export const OWN_CAPEX_TAG = "OwnCapitalSpending", OWN_SALES_TAG = "OwnSales", OWN_CASH_TAG = "OwnOperatingCash", OWN_INTEREST_TAG = "OwnInterest", OWN_DEPRECIATION_TAG = "OwnDepreciation", OWN_DEBT_TAG = "OwnDebt";
 const OWN_CAPEX: Record<string, string[]> = {
   ABG: ["PaymentsToAcquirePropertyPlantAndEquipmentExcludingRealEstate|PaymentstoAcquirePropertyPlantandEquipmentExcludingRealEstate"],
   ACCO: ["PaymentsToAcquirePropertyPlantAndEquipmentExcludesAccruedAmount"],
@@ -10,6 +11,7 @@ const OWN_CAPEX: Record<string, string[]> = {
   AM: ["CapitalExpendituresForSegmentPropertyAndEquipment"],
   AMBQ: ["PurchasesOfPropertyEquipmentAndSoftware"],
   ARLO: ["PaymentsToAcquirePropertyPlantAndEquipmentIncludingCapitalizedSoftware"],
+  ASND: ["PurchaseOfIntangibleAssetsAndPropertyPlantAndEquipment"],
   ASR: ["PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"],
   AVAH: ["PaymentsToAcquirePropertyPlantAndEquipmentAndInternalUseSoftware"],
   BABA: ["PaymentsToAcquireLandUseRightsPropertyAndEquipment"],
@@ -59,6 +61,7 @@ const OWN_CAPEX: Record<string, string[]> = {
   PDM: ["PaymentsForTenantImprovementsCapitalImprovementsAndToDevelopRealEstateAssets"],
   PSO: ["PurchaseOfPropertyPlantAndEquipmentAndInvestmentPropertyClassifiedAsInvestingActivities"],
   PSX: ["CapitalExpendituresAndInvestments"],
+  RGLD: ["PaymentsToAcquireMineralRights"],
   SBS: ["PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities"],
   STM: ["PaymentsToAcquirePropertyPlantAndEquipmentNetOfProceeds"],
   SU: ["CashFlowsUsedForCapitalExpenditures"],
@@ -74,10 +77,12 @@ const OWN_CAPEX: Record<string, string[]> = {
   URI: ["PaymentsToAcquirePropertySubjectToOrAvailableForOperatingLease", "PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets|PaymentsToAcquirePropertyPlantAndEquipment|PaymentsToAcquireOtherPropertyPlantAndEquipment"],
   VALE: ["AcquisitionOfPropertyPlantAndEquipmentAndIntangibleAssets"],
   VC: ["PaymentsToAcquirePropertyPlantEquipmentAndIntangibleAssets"],
+  VEEV: ["PaymentsForSoftware|PaymentsToAcquirePropertyPlantAndEquipment"],
   VIK: ["InvestmentsInPropertyPlantAndEquipmentAndIntangibleAssets"],
   VLO: ["PaymentsToAcquireProductiveAssets|SegmentExpenditureAdditionToLongLivedAssets"],
   VSAT: ["PaymentsToAcquirePropertyPlantEquipmentAndAcquireIntangibleAssets"],
   WDS: ["PurchaseOfExplorationAndEvaluationAssets"],
+  WPM: ["AcquisitionOfMineralStreamInterestsClassifiedAsInvestingActivities"],
   WHD: ["PaymentsForCapitalExpenditures"],
   XMTR: ["PaymentsToAcquirePropertyPlantAndEquipment|PaymentsToAcquireCapitalizationOfSoftwareDevelopmentAndPurchasesOfPropertyAndEquipment"],
   ZWS: ["PaymentsToAcquirePropertyPlantAndEquipmentIncludingDiscontinuedOperations"],
@@ -88,9 +93,26 @@ const OWN_SALES: Record<string, string[]> = {
   BCS: ["OperatingIncome"],
   BSBR: ["TotalOtherIncome"],
   KB: ["OperatingIncomeExpensesBeforeProvisionForCreditLossesAndGeneralAndAdministrativeExpenses"],
+  MC: ["InvestmentBankingRevenue|Revenues"],
   SMFG: ["OperatingIncomeLossBeforeOperatingExpenses"],
 };
+const FORD = "LongTermDebtNoncurrent@#|LongTermDebtAndCapitalLeaseObligations@#", FORD_SOON = "DebtCurrent@#";
+const of = (names: string, member: string) => names.replaceAll("#", member);
+const OWN_DEBT: Record<string, string[]> = {
+  AMP: ["DebtAndCapitalLeaseObligations@ConsolidatedEntityExcludingVariableInterestEntitiesVIEMember"],
+  ARES: ["LongTermDebt@ParentCompanyMember"],
+  CUBE: ["UnsecuredSeniorNotesNet", "LineOfCredit", "NotesAndLoansPayable"],
+  DE: ["DebtCurrent", "SecuredDebt", "LongTermDebtAndFinanceLeasesNoncurrent"],
+  F: ["FordCreditMember", "CompanyExcludingFordCreditMember"].flatMap((m) => [of(FORD, m), of(FORD_SOON, m)]),
+  PCAR: ["CommercialPaperAndBankLoans@FinancialServicesMember", "NotesPayable@FinancialServicesMember"],
+  TME: ["NotesPayableAmount"],
+  TXT: ["LongTermDebt@ManufacturingGroupMember", "LongTermDebt@FinanceGroupMember"],
+  VALE: ["LoansBorrowingsAndNonCurrent", "LoansBorrowingsAndCurrent"],
+};
+/** These have so little equipment to buy that their cash flow statement gives no line for it, so free cash flow is what operations bring in. */
+export const NO_CAPEX_LINE = new Set(["ABNB", "APP", "RPRX"]);
 const OWN: Record<string, Record<string, string[]>> = {
+  [OWN_DEBT_TAG]: OWN_DEBT,
   [OWN_CAPEX_TAG]: OWN_CAPEX,
   [OWN_SALES_TAG]: OWN_SALES,
   [OWN_CASH_TAG]: { SU: ["CashFlowsFromUsedInOperations"], VALE: ["CashFlowFromUsedInOperatingActivities"] },
@@ -127,4 +149,5 @@ const OWN: Record<string, Record<string, string[]>> = {
 export const OWN_TAGS = Object.keys(OWN);
 /** The names to look for in this company's reports, by the label they are filed under here. */
 export const ownLabels = (symbol: string): Record<string, string[]> => Object.fromEntries(OWN_TAGS.filter((t) => OWN[t][symbol]).map((t) => [t, OWN[t][symbol]]));
+export const hasOwnDebt = (symbol: string) => symbol in OWN_DEBT;
 export const hasOwnLabels = (symbol: string) => OWN_TAGS.some((t) => symbol in OWN[t]);

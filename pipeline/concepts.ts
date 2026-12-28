@@ -7,11 +7,12 @@
 //   partial: use the largest of these when it is well above what the rest gave
 //   parts: add these groups up, and use that where no exact label is there and it beats the rest
 //   any:  like sum, but missing groups count as zero
-import { OWN_CAPEX_TAG, OWN_CASH_TAG, OWN_DEPRECIATION_TAG, OWN_INTEREST_TAG, OWN_SALES_TAG } from "./ownlabels.ts";
+import { OWN_CAPEX_TAG, OWN_CASH_TAG, OWN_DEBT_TAG, OWN_DEPRECIATION_TAG, OWN_INTEREST_TAG, OWN_SALES_TAG } from "./ownlabels.ts";
 
 /** Profit less the part that belongs to minority owners, for those who only state the two (Hagerty). Worked out in statements.ts. */
 export const OWNERS_PROFIT = "OwnersProfit";
 export type Unit = "usd" | "perShare" | "shares";
+const BORROWED = ["ShortTermBorrowings", "NotesAndLoansPayable", "CommercialPaper", "OtherShortTermBorrowings", "NotesPayableCurrent", "ConvertibleNotesPayableCurrent", "ConvertibleDebtCurrent", "LineOfCreditFacilityFairValueOfAmountOutstanding", "LinesOfCreditCurrent", "LoansPayableCurrent", "SeniorNotesCurrent"];
 export type Item = { exact?: string[]; tags?: string[]; max?: string[]; sum?: string[][]; any?: string[][]; parts?: string[][]; partial?: string[]; unit?: Unit; average?: boolean };
 
 export const FLOWS: Record<string, Item> = {
@@ -22,6 +23,7 @@ export const FLOWS: Record<string, Item> = {
       "SalesRevenueGoodsNet", "SalesRevenueServicesNet", "RevenuesNetOfInterestExpense", "RealEstateRevenueNet", "OperatingLeasesIncomeStatementLeaseRevenue", "OperatingLeaseLeaseIncome",
       "RegulatedOperatingRevenue", "RegulatedOperatingRevenueWater", "RegulatedOperatingRevenueElectricNonNuclear", "RegulatedOperatingRevenueGas", "ElectricUtilityRevenue", "OilAndGasRevenue", "HealthCareOrganizationRevenue", "ContractsRevenue", "RoyaltyRevenue", "LicensesRevenue",
     ],
+    tags: ["SalesRevenueServicesGross", "RevenueMineralSales", "HealthCareOrganizationPatientServiceRevenueLessProvisionForBadDebts"],
     // Funds, insurers and lenders without a total. Skipped when the labels above cover most of it.
     partial: ["GrossInvestmentIncomeOperating", "PremiumsEarnedNet", "InterestAndDividendIncomeOperating", "InterestAndFeeIncomeLoansAndLeases"],
   },
@@ -39,9 +41,11 @@ export const FLOWS: Record<string, Item> = {
   operatingIncome: { tags: ["OperatingIncomeLoss"] },
   // Interest received less interest paid, for those who give nothing else (Nike). Used for derived lines only.
   netInterest: { tags: ["InterestIncomeExpenseNonoperatingNet", "InterestRevenueExpenseNet", "InterestIncomeExpenseNet"] },
+  netPaid: { tags: ["InterestIncomeExpenseNet", "InterestRevenueExpenseNet"] },
   otherIncome: { tags: ["NonoperatingIncomeExpense"] },
   allProfit: { tags: ["ProfitLoss", "NetIncomeLoss"] },
-  interestExpense: { exact: [OWN_INTEREST_TAG], tags: ["InterestExpense", "InterestExpenseNonoperating", "InterestAndDebtExpense", "InterestExpenseDebt", "InterestExpenseOperating", "InterestExpenseDebtExcludingAmortization"] },
+  interestExpense: { exact: [OWN_INTEREST_TAG], tags: ["InterestExpense", "InterestExpenseNonoperating", "InterestAndDebtExpense", "InterestExpenseDebt", "InterestExpenseOperating", "InterestExpenseDebtExcludingAmortization", "InterestExpenseBorrowings"] },
+  interestOther: { tags: ["InterestExpenseOther", "InterestCostsIncurred"] },
   interestIncome: { tags: ["InvestmentIncomeInterest", "InvestmentIncomeInterestAndDividend", "InterestIncomeOther", "InvestmentIncomeNonoperating"] },
   pretaxIncome: {
     tags: [
@@ -55,9 +59,9 @@ export const FLOWS: Record<string, Item> = {
   incomeTax: { tags: ["IncomeTaxExpenseBenefit", "IncomeTaxExpenseBenefitContinuingOperations"] },
   netIncome: { tags: ["NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", OWNERS_PROFIT, "ProfitLoss"] },
   epsBasic: { tags: ["EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted", "IncomeLossFromContinuingOperationsPerBasicShare", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasic"], unit: "perShare" },
-  epsDiluted: { tags: ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted", "IncomeLossFromContinuingOperationsPerDilutedShare", "EarningsPerShareBasic", "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasic"], unit: "perShare" },
+  epsDiluted: { tags: ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted", "IncomeLossFromContinuingOperationsPerDilutedShare", "EarningsPerShareBasic", "NetIncomeLossNetOfTaxPerOutstandingLimitedPartnershipUnitDiluted", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasicNetOfTax", "NetIncomeLossPerOutstandingLimitedPartnershipUnitBasic", "NetIncomeLossPerOutstandingLimitedPartnershipAndGeneralPartnershipUnitBasicAndDiluted"], unit: "perShare" },
   sharesBasic: { tags: ["WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasicAndDiluted", "WeightedAverageLimitedPartnershipUnitsOutstanding"], unit: "shares", average: true },
-  sharesDiluted: { tags: ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageLimitedPartnershipUnitsOutstandingDiluted", "WeightedAverageLimitedPartnershipUnitsOutstanding"], unit: "shares", average: true },
+  sharesDiluted: { tags: ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasic", "WeightedAverageLimitedPartnershipUnitsOutstandingDiluted", "WeightedAverageLimitedPartnershipUnitsOutstanding", "WeightedAverageNumberOfLimitedPartnershipAndGeneralPartnershipUnitOutstandingBasicAndDiluted"], unit: "shares", average: true },
   dividendPerShare: { tags: ["CommonStockDividendsPerShareDeclared", "CommonStockDividendsPerShareCashPaid"], unit: "perShare" },
 
   operatingCashFlow: { exact: [OWN_CASH_TAG], tags: ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"] },
@@ -74,7 +78,7 @@ export const FLOWS: Record<string, Item> = {
       "PaymentsToAcquireProductiveAssets", "PaymentsForCapitalImprovements",
       "PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToAcquireOilAndGasPropertyAndEquipment", "PaymentsToExploreAndDevelopOilAndGasProperties",
       "PaymentsToAcquirePropertyPlantAndEquipmentAndIntangibleAssets", "PaymentsToAcquireAndDevelopRealEstate", "PaymentsToDevelopRealEstateAssets", "PaymentsToAcquireOtherProductiveAssets", "PaymentsForProceedsFromProductiveAssets", "PaymentsToAcquireMachineryAndEquipment", "PaymentsForConstructionInProcess", "PaymentsToAcquireProductiveAssetsNet", "PaymentsToAcquireBuildings",
-      "PaymentsToAcquireWaterAndWasteWaterSystems", "PaymentsForFlightEquipment",
+      "PaymentsToAcquireWaterAndWasteWaterSystems", "PaymentsForFlightEquipment", "PaymentsToAcquireOilAndGasProperty", "PaymentsToAcquireOilAndGasEquipment", "PaymentsToAcquireMiningAssets", "PaymentsToDevelopSoftware", "PaymentsForSoftware",
     ],
     // Oil producers, airlines and utilities split it by kind.
     parts: [
@@ -103,12 +107,14 @@ export const BALANCES: Record<string, Item> = {
   totalAssets: { tags: ["Assets"] },
   payables: { tags: ["AccountsPayableCurrent", "AccountsPayableTradeCurrent", "AccountsPayableAndAccruedLiabilitiesCurrent"] },
   deferredRevenue: { tags: ["ContractWithCustomerLiabilityCurrent", "DeferredRevenueCurrent"] },
-  shortDebt: { tags: ["DebtCurrent"], any: [["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"], ["ShortTermBorrowings", "NotesAndLoansPayable", "CommercialPaper", "OtherShortTermBorrowings", "NotesPayableCurrent", "ConvertibleNotesPayableCurrent", "ConvertibleDebtCurrent", "LineOfCreditFacilityFairValueOfAmountOutstanding", "LinesOfCreditCurrent", "LoansPayableCurrent", "SeniorNotesCurrent"]] },
+  shortDebt: { tags: ["DebtCurrent"], any: [["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"], BORROWED] },
   currentLiabilities: { tags: ["LiabilitiesCurrent"] },
   longDebt: { tags: ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesAndLoans"] },
   // Totals under other names. The first includes short-term debt, the second only the part of long-term debt due soon.
   allDebt: { tags: ["DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations"] },
+  ownDebt: { exact: [OWN_DEBT_TAG] },
   dueSoon: { tags: ["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"] },
+  borrowed: { tags: BORROWED },
   mostDebt: { tags: ["LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"] },
   // Kinds of debt, for companies that list each one and no total. Property companies do this a lot.
   bonds: { max: ["UnsecuredDebt", "SeniorNotes", "SeniorLongTermNotes", "UnsecuredLongTermDebt"] },
@@ -124,6 +130,6 @@ export const BALANCES: Record<string, Item> = {
   liabilitiesAndEquity: { tags: ["LiabilitiesAndStockholdersEquity"] },
   retainedEarnings: { tags: ["RetainedEarningsAccumulatedDeficit"] },
   equity: { tags: ["StockholdersEquity", "CommonStockholdersEquity", "PartnersCapital", "MembersEquity"] },
-  minority: { tags: ["MinorityInterest"] },
-  equityWithMinority: { tags: ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "StockholdersEquity"] },
+  minority: { tags: ["MinorityInterest", "PartnersCapitalAttributableToNoncontrollingInterest"] },
+  equityWithMinority: { tags: ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "PartnersCapitalIncludingPortionAttributableToNoncontrollingInterest", "LimitedLiabilityCompanyLlcMembersEquityIncludingPortionAttributableToNoncontrollingInterest", "StockholdersEquity", "PartnersCapital"] },
 };

@@ -263,7 +263,7 @@ export const ownersFor = (cik: number): Owners | undefined => (saved ??= existsS
 /** For the screener. `total` is every share of the company, counted as US-listed ones. */
 export function ownerValues(o: Owners | undefined, total: Value): Record<"bigShare" | "bigCount" | "bigChange", Value> {
   const now = o?.shares.at(-1) ?? null, share = now && total ? now / total : null;
-  return { bigShare: share !== null && share < 2 ? share : null, bigCount: o?.investors.at(-1) ?? null, bigChange: o?.change ?? null };
+  return { bigShare: share !== null && share < 2 ? share : null, bigCount: o?.investors.at(-1) ?? null, bigChange: o?.change != null && o.change <= 20 ? o.change : null }; // from next to nothing, after a listing
 }
 export const readInvestors = (): Investor[] => (existsSync(`${DIR}/investors.gz`) ? gz(`${DIR}/investors.gz`) as Investor[] : []);
 

@@ -23,6 +23,19 @@ test("login accepts only the right password and limits attempts", async () => {
   assert.equal((await login("nope")).status, 401);
   assert.equal((await login("test-value", { ...env, LOGIN_LIMIT: { limit: async () => ({ success: false }) } })).status, 429);
 });
+test("logging in leads to the page asked for, and never to another website", async () => {
+  const to = async (next: string) => (await worker.fetch(new Request("https://x.test/login", { method: "POST", body: new URLSearchParams({ password: "test-value", next }) }), env)).headers.get("Location");
+  assert.equal(await to("/stock/KO/income?x=1"), "/stock/KO/income?x=1");
+  for (const bad of ["https://evil.test/", "//evil.test", "/\\evil.test", "/.//evil.test", "/login", "/logout", "/api/user", "javascript:alert(1)", ""]) assert.equal(await to(bad), "/", bad);
+  assert.match(await (await get("/screener?x=%22%3E&y=1", {})).text(), /name="next" value="\/screener\?x=%22%3E&#38;y=1"/);
+  const wrong = await worker.fetch(new Request("https://x.test/login", { method: "POST", body: new URLSearchParams({ password: "nope", next: "/news" }) }), env);
+  assert.match(await wrong.text(), /value="\/news"/);
+});
+test("logging out clears the session and the pages the browser kept", async () => {
+  const out = await worker.fetch(new Request("https://x.test/logout", { method: "POST", headers: { Cookie: cookie } }), env);
+  assert.match(out.headers.get("Set-Cookie")!, /^session=;.*Max-Age=0/); assert.equal(out.headers.get("Clear-Site-Data"), '"cache"');
+  assert.equal((await get("/login")).headers.get("Location"), "/");
+});
 test("sessions reject tampering, expiry and a changed password", async () => {
   assert.equal(await isLoggedIn("test-value", cookie), true);
   assert.equal(await isLoggedIn("other", cookie), false);

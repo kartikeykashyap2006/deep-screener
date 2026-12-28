@@ -167,8 +167,10 @@ test("the app's own store syncs two devices, and works alone when there is no se
     localStorage: { getItem: (k: string) => devices[current].store.get(k) ?? null, setItem: (k: string, v: string) => { devices[current].store.set(k, v); } },
     addEventListener: listen, document: { hidden: false, addEventListener: listen }, window: globalThis,
   });
-  globalThis.fetch = (async (path: string, init: RequestInit = {}) => { if (!online) throw new TypeError("offline"); return call(path, { ...init, headers: { ...init.headers, "Sec-Fetch-Site": "same-origin" } }, e); }) as typeof fetch;
-  const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+  globalThis.fetch = (async (path: string, init: RequestInit = {}) => { if (!online) throw new TypeError("offline"); busy++; try { return await call(path, { ...init, headers: { ...init.headers, "Sec-Fetch-Site": "same-origin" } }, e); } finally { busy--; quiet = Date.now(); } }) as typeof fetch;
+  // On a busy machine an answer can take longer, so this also waits until nothing is under way.
+  let busy = 0, quiet = 0;
+  const rest = (ms: number) => new Promise((r) => setTimeout(r, ms)), settle = async (ms = 100) => { await rest(ms); while (busy || Date.now() - quiet < 80) await rest(20); };
   const open = async (name: string) => { current = name; devices[name] ??= { store: new Map(), on: {} }; const m: any = await import(`../web/src/store.ts?${name}${Math.random()}`); await settle(); return m; };
   const symbols = (m: any) => m.getUser().watchlists[0].symbols;
 

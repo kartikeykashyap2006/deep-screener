@@ -36,11 +36,15 @@ export function split(rows: Position[], groupOf: (symbol: string) => string): [s
   return [...sums].map(([k, v]): [string, number, number] => [k, v, v / all]).sort((a, b) => b[1] - a[1]);
 }
 
-/** Splits a CSV file into cells, whichever separator it uses. */
-export function parseCsv(text: string): string[][] {
+function separator(text: string): string {
   // A broker may put the account name above the headings, so look at the heading row itself when there is one.
-  const lines = text.split(/\r?\n/), first = lines.find((l) => /(^|[,;\t"\s])(symbol|ticker)/i.test(l) && /[,;\t]/.test(l)) ?? lines[0] ?? "", by = [",", ";", "\t"].reduce((a, b) => (first.split(b).length > first.split(a).length ? b : a));
-  const rows: string[][] = [[]];
+  const lines = text.split(/\r\n?|\n/), first = lines.find((l) => /(^|[,;\t"\s])(symbol|ticker)/i.test(l) && /[,;\t]/.test(l)) ?? lines[0] ?? "";
+  return [",", ";", "\t"].reduce((a, b) => (first.split(b).length > first.split(a).length ? b : a));
+}
+/** Splits a CSV file into cells, whichever separator it uses. */
+export function parseCsv(file: string): string[][] {
+  const text = file.replace(/\r\n?/g, "\n");
+  const by = separator(text), rows: string[][] = [[]];
   let cell = "", quoted = false;
   const end = () => { rows.at(-1)!.push(cell.trim()); cell = ""; };
   for (let i = 0; i < text.length; i++) {
@@ -49,19 +53,25 @@ export function parseCsv(text: string): string[][] {
     else if (c === '"') quoted = true;
     else if (c === by) end();
     else if (c === "\n") { end(); rows.push([]); }
-    else if (c !== "\r" && c !== "\ufeff") cell += c;
+    else if (c !== "\ufeff") cell += c;
   }
   end();
   return rows.filter((r) => r.some((v) => v !== ""));
 }
 
-const amount = (text: string | undefined): Value => {
-  const clean = (text ?? "").replace(/[$,\s]/g, "");
-  return clean !== "" && Number.isFinite(Number(clean)) ? Number(clean) : null;
-};
+/** Beyond this it's a slip, and the sums would no longer fit on the page. */
+const MOST = 1e9;
+/** Reads "1,200.5" or "$150". A comma may only group thousands: "1,5" could mean 1.5, so it is never quietly read as 15. */
+export function amount(text: string | undefined): Value {
+  const t = (text ?? "").replace(/[$\s]/g, ""), clean = /^-?\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?$/.test(t) ? t.replaceAll(",", "") : t;
+  return /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(clean) && Math.abs(Number(clean)) <= MOST ? Number(clean) : null;
+}
+/** Files with semicolons between the cells come from places that write 1.234,56. */
+const european = (text = "") => { const t = text.replace(/[$€\s]/g, ""); return amount(/^-?(\d+|\d{1,3}(\.\d{3})+),\d+$/.test(t) ? t.replaceAll(".", "").replace(",", ".") : t); };
 const day = (text: string | undefined): string | undefined => {
   const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text ?? ""), iso = us ? `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}` : /^\d{4}-\d{2}-\d{2}/.exec(text ?? "")?.[0];
-  return iso && !Number.isNaN(Date.parse(iso)) ? iso : undefined;
+  // February 30 would otherwise roll over into March.
+  return iso && !Number.isNaN(Date.parse(iso)) && new Date(iso).toISOString().startsWith(iso) ? iso : undefined;
 };
 export const TICKER = /^[A-Z][A-Z0-9-]{0,9}$/;
 export const ticker = (text: string) => text.trim().replace(/^'/, "").toUpperCase().replace(/[./]/, "-");
@@ -75,13 +85,20 @@ export function readHoldings(text: string): { found: Omit<Holding, "id">[]; skip
   const symbol = column(head, /^(symbol|ticker)/), shares = column(head, /^(shares|quantity|qty|units)/, /shares|quantity/);
   const each = column(head, /^(average|avg).*(cost|price)/, /(cost|price).*(per|\/) ?share/, /^(unit cost|purchase price|price paid|cost)$/), whole = column(head, /cost basis|total cost/), bought = column(head, /date/);
   if (shares < 0) return { found: [], skipped: 0, problem: "The file needs a Shares or Quantity column." };
-  const found: Omit<Holding, "id">[] = [];
+  const found: Omit<Holding, "id">[] = [], number = separator(text) === ";" ? european : amount;
   let skipped = 0;
   for (const r of rows.slice(at + 1)) {
-    const s = ticker(r[symbol] ?? ""), n = amount(r[shares]);
+    const s = ticker(r[symbol] ?? ""), n = number(r[shares]);
     if (!TICKER.test(s) || !n || n < 0) { skipped++; continue; }
-    const total = whole < 0 || whole === each ? null : amount(r[whole]), cost = each >= 0 ? amount(r[each]) : total === null ? null : total / n, date = day(r[bought]);
+    const total = whole < 0 || whole === each ? null : number(r[whole]), cost = each >= 0 ? number(r[each]) : total === null ? null : total / n, date = day(r[bought]);
     found.push({ symbol: s, shares: n, cost: cost !== null && cost >= 0 ? cost : null, ...(date && { date }) });
   }
   return { found, skipped, problem: found.length ? undefined : "No holdings could be read from that file." };
+}
+
+/** Leaves out lines that are already in the list, so importing the same file twice doesn't double everything. Equal lines within the file all count. */
+export function notYetIn(have: Holding[], found: Omit<Holding, "id">[]) {
+  const key = (h: Omit<Holding, "id">) => [h.symbol, h.shares, h.cost, h.date].join("|"), left = new Map<string, number>();
+  for (const h of have) left.set(key(h), (left.get(key(h)) ?? 0) + 1);
+  return found.filter((h) => { const n = left.get(key(h)) ?? 0; if (n) left.set(key(h), n - 1); return !n; });
 }

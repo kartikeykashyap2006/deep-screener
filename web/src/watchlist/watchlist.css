@@ -1,6 +1,6 @@
 .wl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .wl-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
-.wl-lists { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; } .wl-list { flex: none; min-height: 44px; border-radius: 22px; padding: 6px 16px; }
+.wl-lists { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; } .wl-list { flex: none; max-width: min(280px, 75vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 44px; border-radius: 22px; padding: 6px 16px; }
 .wl-list[aria-pressed="true"] { background: var(--tint); border-color: var(--brand); font-weight: 600; }
 .wl-tools, .wl-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; } .wl-tools button, .wl-edit button, .wl-order select { min-height: 44px; } .wl-order select { font-size: 16px; }
 .wl-edit { padding: 14px; background: var(--raised); border-radius: 10px; } .wl-edit p { flex: 1 0 100%; }
@@ -23,7 +23,7 @@
 .wl .scroll { position: relative; margin: 0; } .wl-holdings { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; } .wl-holdings th, .wl-holdings td { padding: 8px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line); font-weight: 400; } .wl-holdings thead th { color: var(--dim); font-size: 0.875rem; background: var(--raised); }
 .wl-holdings tr > th:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--bg); border-right: 1px solid var(--line); } .wl-holdings thead tr > th:first-child { background: var(--raised); }
 .wl-holdings th a { display: grid; min-height: 44px; align-content: center; color: var(--ink); } .wl-holdings th a span { max-width: 200px; overflow: hidden; text-overflow: ellipsis; } .wl-holdings td b { font-weight: 600; } .wl-holdings button { min-height: 44px; }
-.wl-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 16px; align-items: end; } .wl-form .wl-tools { grid-column: 1 / -1; } .wl-field { display: grid; gap: 4px; } .wl-chosen { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+.wl-form { scroll-margin: 80px 0 100px; outline: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px 16px; align-items: end; } .wl-form .wl-tools { grid-column: 1 / -1; } .wl-field { display: grid; gap: 4px; } .wl-chosen { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
 .wl .empty .wl-tools, .wl .empty .wl-form, .wl .empty .ch-chips { margin-top: 14px; } .wl .empty .wl-form .wl-tools { margin-top: 0; }
 .wl-split { max-width: 720px; margin-top: 12px; } .wl-split ul { margin: 10px 0 0; padding: 0; list-style: none; } .wl-split li { display: grid; grid-template-columns: 170px minmax(40px, 1fr) 170px; align-items: center; gap: 12px; min-height: 34px; } .wl-split i { display: block; } .wl-split i i { height: 14px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--brand); }
 
@@ -36,5 +36,7 @@
   .wl-order .dim { display: none; } .wl-order select { width: 132px; padding-inline: 8px; }
   .wl-row { grid-template-columns: minmax(0, 1fr) 62px 84px 44px; gap: 8px; } .wl-row-edit { grid-template-columns: minmax(0, 1fr) 44px 44px 44px; } .wl-spark .spark { width: 62px; }
   .wl-sums { gap: 6px; } .wl-sums > div { display: flex; align-items: baseline; padding: 8px 14px; } .wl-sums dd { font-size: 1.15rem; }
+  /* Edit stays in reach without scrolling the table sideways. */
+  .wl-holdings tr > :last-child { position: sticky; right: 0; z-index: 1; padding-inline: 4px; background: var(--bg); } .wl-holdings thead tr > :last-child { background: var(--raised); }
   .wl-holdings th a span { max-width: 96px; } .wl-split li { grid-template-columns: 1fr auto; gap: 2px 12px; padding: 6px 0; } .wl-split li > i { grid-row: 2; grid-column: 1 / -1; }
 }

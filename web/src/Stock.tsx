@@ -51,8 +51,9 @@ function Unknown({ symbol, count }: { symbol: string; count: number }) {
   return <p className="notice">{symbol} isn't covered yet. Deep Screener has {count.toLocaleString("en-US")} companies so far. <Link to="/screener">See them all</Link></p>;
 }
 
-export function Stock({ symbol: asked, tab = "", companies }: { symbol: string; tab?: string; companies?: IndexEntry[] }) {
-  const upper = asked.toUpperCase();
+export function Stock({ symbol: asked, tab: named = "", companies }: { symbol: string; tab?: string; companies?: IndexEntry[] }) {
+  const tab = named === "owners" ? "insiders" : named; // the tab says "Owners"
+  const upper = asked.toUpperCase().replace(".", "-");
   // GOOG and GOOGL are one company, so either ticker opens it.
   const entry = companies?.find((c) => c.symbol === upper) ?? companies?.find((c) => c.aliases.includes(upper));
   const symbol = entry?.symbol;

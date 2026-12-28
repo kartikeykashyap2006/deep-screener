@@ -66,7 +66,7 @@ export function Star({ symbol }: { symbol: string }) {
 
 /** Saves a table as a file that opens in Excel or Google Sheets. */
 export function downloadCsv(name: string, rows: (string | number | null | undefined)[][]) {
-  const safe = (v: string | number | null | undefined) => typeof v === "number" ? String(v) : `"${(/^[=+\-@]/.test(v ?? "") ? "'" : "") + (v ?? "").replaceAll('"', '""')}"`;
+  const safe = (v: string | number | null | undefined) => typeof v === "number" ? String(v) : `"${(/^[=+\-@\t\r]/.test(v ?? "") ? "'" : "") + (v ?? "").replaceAll('"', '""')}"`;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(safe).join(",")).join("\n")], { type: "text/csv" }));
   a.download = name;

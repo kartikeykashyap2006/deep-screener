@@ -1,5 +1,5 @@
 // Everything about one company: statements, metrics and labels, from the raw downloads.
-import { OWN_TAGS, ownLabels } from "./ownlabels.ts";
+import { NO_CAPEX_LINE, OWN_TAGS, ownLabels } from "./ownlabels.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import type { Company, InsiderBuy, Table, Value } from "../shared/types.ts";
@@ -75,8 +75,44 @@ async function loadForeign(): Promise<BuildForeign | null> {
  * Lines filed under a label that means something else: the profit of the divisions, before shared costs and
  * write-downs, as operating income; and spending with whole companies bought in it (Matador).
  */
-const MISLABELLED: Record<string, string> = { NGVT: "OperatingIncomeLoss", DXC: "OperatingIncomeLoss", REG: "OperatingIncomeLoss", AHR: "OperatingIncomeLoss", HIW: "OperatingIncomeLoss", CUZ: "OperatingIncomeLoss", SLG: "OperatingIncomeLoss", BFS: "OperatingIncomeLoss", LTC: "OperatingIncomeLoss", SLB: "OperatingIncomeLoss", MTDR: "PaymentsToAcquireProductiveAssets" };
+const MISLABELLED: Record<string, string> = { NGVT: "OperatingIncomeLoss", DXC: "OperatingIncomeLoss", REG: "OperatingIncomeLoss", AHR: "OperatingIncomeLoss", HIW: "OperatingIncomeLoss", CUZ: "OperatingIncomeLoss", SLG: "OperatingIncomeLoss", BFS: "OperatingIncomeLoss", LTC: "OperatingIncomeLoss", SLB: "OperatingIncomeLoss", MTDR: "PaymentsToAcquireProductiveAssets", VTR: "PaymentsToAcquireProductiveAssets", AEP: "PaymentsToAcquirePropertyPlantAndEquipment" };
 const SPECIAL_VOTES = new Set(["RACE", "ONON", "KLAR"]);
+
+/** Per-share figures that can't stand next to the rest: dividends a thousand times too big, and no shares or no EPS beside a real profit. */
+export function perShareSlips(t: Table): boolean {
+  let mended = false;
+  const dps = t.rows.dividendPerShare;
+  dps?.forEach((v, i) => {
+    if (v === null || v === 0) return;
+    const slip = v > 50 && dps.some((w) => w && v / 1000 / w > 0.4 && v / 1000 / w < 2.5);
+    if (v < 0 || slip) { dps[i] = v < 0 ? null : v / 1000; mended = true; }
+  });
+  for (const [shares, eps] of [["sharesDiluted", "epsDiluted"], ["sharesBasic", "epsBasic"]]) t.rows[shares]?.forEach((v, i) => {
+    if (v === 0) { t.rows[shares][i] = null; if (t.rows[eps]?.[i] === 0 && t.rows.netIncome?.[i]) t.rows[eps][i] = null; }
+  });
+  return mended;
+}
+
+/** A share count filed in thousands one year between years in full, or the other way round. EPS worked out from it is off by as much. */
+export function thousandfold(t: Table): void {
+  for (const k of ["sharesDiluted", "sharesBasic"]) {
+    const row = t.rows[k];
+    if (!row) continue;
+    const eps = t.rows[k === "sharesDiluted" ? "epsDiluted" : "epsBasic"];
+    for (let i = row.length - 1; i >= 0; i--) {
+      const s = row[i], n = t.rows.netIncome?.[i], e = eps?.[i], after = row[i + 1] ?? row[i + 2], before = row[i - 1] ?? row[i - 2];
+      const fits = (near: Value | undefined, f: number) => !!s && !!near && near / (s * f) > 0.75 && near / (s * f) < 1.33;
+      const by = [1000, 1 / 1000].find((f) => fits(after ?? before, f));
+      if (!s || !by) continue;
+      // Few shares before a listing can be real. A slip shows on both sides, is a thousand to the digit, or doesn't fit the EPS.
+      const agrees = !!n && !!e && Math.abs(n / e / s - 1) < 0.3, earlier = row.slice(0, i).findLast((v) => v && Math.max(v / s, s / v) > 1.5);
+      const far = !!earlier && (by > 1 ? earlier / s > 50 : s / earlier > 50), next = eps?.[i + 1], alike = !e || !next || (Math.abs(e / by / next) > 0.05 && Math.abs(e / by / next) < 20), exact = alike && !!after && Math.abs(after / (s * by) - 1) < 0.0005;
+      if (agrees ? !((fits(after, by) && far) || exact) : (!n || !e) && !exact) continue;
+      row[i] = s * by;
+      if (agrees) eps![i] = e! / by;
+    }
+  }
+}
 
 export async function buildCompany(c: Listed, market: Bar[] | null, today: string): Promise<Result> {
   const file = `${RAW}/facts/${c.cik}.json.gz`;
@@ -169,15 +205,26 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
     if (abroadShares) built.adrRatio = now.ratio;
     if (now.reason === "merger" || now.reason === "offering" || now.reason === "listed") (built.notes ??= []).push(`The number of shares is the one the exchange lists today. The company has issued shares since its latest report${now.reason === "listed" ? "" : now.reason === "merger" ? ", usually to pay for a merger or a purchase, so the figures from that report don't include the other business yet" : ""}.`);
   }
+  // No exchange keeps a company worth under a million dollars for long, so there the reported count is behind or was divided twice by a split.
+  const each1 = prices.daily?.at(-1)?.close, per1 = built.adrRatio === undefined ? 1 : built.adrRatio;
+  if (listed && each1 && built.shares && per1 && each1 * built.shares / per1 < 1e6 && listed > 2 * built.shares / per1) built.shares = listed * per1;
+  // The spending on equipment is too small to have a line of its own, so free cash flow is what operations bring in.
+  if (NO_CAPEX_LINE.has(c.symbol)) for (const t of [annual, quarterly, ttm]) t.rows.freeCashFlow = t.rows.operatingCashFlow.map((v, i) => t.rows.freeCashFlow[i] ?? v);
   for (const t of [annual, quarterly, ttm]) for (const k of ["sharesDiluted", "sharesBasic"]) if (t.rows[k]) t.rows[k] = t.rows[k].map(sane);
   for (const t of [annual, quarterly, ttm]) fixSlips(t);
   dropFalseZeros(annual);
+  thousandfold(annual);
+  const slipped = [annual, quarterly].map((t) => perShareSlips(t))[1];
+  perShareSlips(ttm);
+  if (slipped && ttm.rows.dividendPerShare) { const four = quarterly.rows.dividendPerShare.slice(-4); ttm.rows.dividendPerShare = [four.length === 4 && four.every((v) => v !== null) ? four.reduce((a, b) => a! + b!, 0) : null]; }
   // The same EPS in pence one year and pounds the next, or a thousand times too big.
   for (const k of ["epsDiluted", "epsBasic"]) if (annual.rows[k]) {
     const per = annual.rows[k].map((e, i) => { const n = annual.rows.netIncome?.[i]; return e && n && n / e > 0 ? n / e : null; }), middle = per.filter((v) => v !== null).sort((a, b) => a - b);
     const usual = middle[middle.length >> 1];
     if (middle.length >= 4) annual.rows[k] = annual.rows[k].map((e, i) => {
-      const by = per[i] === null ? undefined : [100, 1000].find((f) => usual / per[i]! / f > 0.6 && usual / per[i]! / f < 1.67);
+      // Profit, EPS and share count that fit each other are right, however few shares there were then.
+      const count = annual.rows.sharesDiluted?.[i] ?? annual.rows.sharesBasic?.[i];
+      const by = per[i] === null || (count && Math.abs(per[i]! / count - 1) < 0.3) ? undefined : [100, 1000].find((f) => usual / per[i]! / f > 0.5 && usual / per[i]! / f < 2);
       return e !== null && by ? e / by : e;
     });
   }

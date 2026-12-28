@@ -6,7 +6,7 @@ import { olderWeeks } from "../shared/older.ts";
 import { existsSync, mkdirSync, statSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { formOf, isCommodityFund, joinFilings, NO_REPORTS } from "./listed.ts";
-import { hasOwnLabels } from "./ownlabels.ts";
+import { hasOwnDebt, hasOwnLabels } from "./ownlabels.ts";
 import { PREDECESSORS } from "./predecessors.ts";
 import { saveReports } from "./reports.ts";
 import { mainTicker } from "./tickers.ts";
@@ -161,7 +161,7 @@ await Promise.all([
       const json = await getFacts(cik);
       if (!json) { failed.push(`${symbol}: no SEC facts`); return; }
       const submissions = await submissionsOf(cik);
-      if (submissions) for (const p of await saveReports(RAW, cik, submissions.filings.recent, json.facts ?? {}, reportGet, hasOwnLabels(symbol))) failed.push(`${symbol}: ${p}`);
+      if (submissions) for (const p of await saveReports(RAW, cik, submissions.filings.recent, json.facts ?? {}, reportGet, hasOwnLabels(symbol), hasOwnDebt(symbol))) failed.push(`${symbol}: ${p}`);
       for (const old of PREDECESSORS[cik] ?? []) await getFacts(old);
     } catch (e) { failed.push(`${symbol}: ${(e as Error).message}`); }
     if (++done % 50 === 0) console.log(`facts ${done}/${chosen.length}`);
@@ -170,11 +170,15 @@ await Promise.all([
   (async () => {
     // SPY, a fund and so not in the list, stands for the market: the build measures how far shares move with it, and takes the date of the prices from it.
     const priceable = ["SPY", ...chosen.map((c) => c.symbol)];
-    for (const [folder, query] of [["monthly", "interval=1mo&period1=-2300000000&period2=9999999999&events=split%7Cdiv"], ["daily", "interval=1d&range=1y"]]) {
+    // The daily prices come first: a split since the monthly ones were saved means those have to be read again, too.
+    const split = (chart: any) => Math.max(0, ...Object.values(chart?.chart?.result?.[0]?.events?.splits ?? {}).map((s: any) => s.date));
+    for (const [folder, query] of [["daily", "interval=1d&range=1y&events=split"], ["monthly", "interval=1mo&period1=-2300000000&period2=9999999999&events=split%7Cdiv"]]) {
       let priced = 0;
       await pool(priceable, 4, async (symbol) => {
         try {
-          const get = (to: string, q: string) => getJson(`${RAW}/${to}/${symbol}.json.gz`, `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?${q}`, yahoo.ask, to === "daily" ? undefined : week);
+          const latest = folder === "monthly" ? split(saved(`${RAW}/daily/${symbol}.json.gz`)) * 1000 : 0;
+          const fresh = (at: number) => at > latest + 864e5 && (week ? week(at) : Date.now() - at < MAX_AGE);
+          const get = (to: string, q: string) => getJson(`${RAW}/${to}/${symbol}.json.gz`, `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?${q}`, yahoo.ask, to === "daily" ? undefined : fresh);
           const r = (await get(folder, query))?.chart?.result?.[0], older = folder === "monthly" && r ? olderWeeks(r) : null;
           if (older) await get("older", older);
         } catch (e) { if (!yahoo.off) failed.push(`${symbol} ${folder}: ${(e as Error).message}`); }

@@ -70,6 +70,9 @@ function absorb(server: Agreed) {
 const pending = () => !same({ ...data, updatedAt: 0 }, { ...(agreed.data ?? empty()), updatedAt: 0 });
 const send = (keepalive = false) => fetch("/api/user", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ base: agreed.updatedAt, data }), keepalive });
 
+/** The session ended. Changes are safe on this device, and the login page leads back here. */
+const locked = (res: Response) => { if (res.status === 401) location.reload(); return res; };
+
 async function sync(look: boolean) {
   if (off) return;
   if (running) { again = true; return; }
@@ -79,14 +82,14 @@ async function sync(look: boolean) {
     refresh();
     if (look || pending()) report({ ...status, state: "syncing" });
     if (look) {
-      const res = await fetch("/api/user");
+      const res = locked(await fetch("/api/user"));
       if (res.status === 404) { off = true; report({ state: "local" }); return; }
       if (!res.ok) throw new Error(String(res.status));
       looked = Date.now();
       absorb(await res.json());
     }
     for (let tries = 0; pending() && tries < 5; tries++) {
-      const sent = data, res = await send();
+      const sent = data, res = locked(await send());
       if (res.status === 404) { off = true; report({ state: "local" }); return; }
       if (res.status === 409) { absorb(await res.json()); continue; }
       if (res.status === 400 || res.status === 413) { report({ state: "failed", message: (await res.json().catch(() => null))?.error ?? "This couldn't be shared with your other devices." }); return; }
