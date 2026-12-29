@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import type { UserData } from "../../shared/types.ts";
 import { mergeUser, same } from "./storeMerge.ts";
+import { startOver } from "./kept.ts";
 import { mine, who } from "./who.ts";
 
 const KEY = mine("deep-screener");
@@ -74,7 +75,7 @@ const AS = { "X-Person": who };
 const send = (keepalive = false) => fetch("/api/user", { method: "PUT", headers: { ...AS, "Content-Type": "application/json" }, body: JSON.stringify({ base: agreed.updatedAt, data }), keepalive });
 
 /** The session ended. Changes are safe on this device, and the login page leads back here. */
-const locked = (res: Response) => { if (res.status === 401) location.reload(); return res; };
+const locked = (res: Response) => { if (res.status === 401) void startOver(); return res; };
 
 async function sync(look: boolean) {
   if (off) return;
@@ -116,6 +117,8 @@ function soon(ms: number) {
 const look = () => { if (!document.hidden && Date.now() - looked > 10_000) void sync(true); };
 addEventListener("focus", look);
 addEventListener("online", () => void sync(true));
+// "Back" can bring this page up from the browser's memory after a logout. Asking the server leads to the login page then.
+addEventListener("pageshow", (e) => { if (e.persisted) void sync(true); });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) { look(); return; }
   // A phone may close the page right after this, so don't wait. Larger data goes on the next visit.

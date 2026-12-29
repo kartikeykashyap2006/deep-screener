@@ -1,28 +1,29 @@
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import type { IndexEntry } from "../../shared/types.ts";
 import { useJson } from "./data.ts";
 import { Link, useUrl } from "./nav.tsx";
+import { ready } from "./ready.tsx";
 import { Search } from "./Search.tsx";
 import { saveUser, useSyncStatus, useUser } from "./store.ts";
-import { Failed, Loading } from "./ui.tsx";
+import { Failed } from "./ui.tsx";
 
-const Home = lazy(() => import("./home/HomePage.tsx"));
-const Screener = lazy(() => import("./screener/Screener.tsx"));
-const Watchlist = lazy(() => import("./watchlist/WatchlistPage.tsx"));
-const Compare = lazy(() => import("./compare/Compare.tsx"));
-const HeatMap = lazy(() => import("./market/HeatMap.tsx"));
-const Calendar = lazy(() => import("./market/Calendar.tsx"));
-const News = lazy(() => import("./market/News.tsx"));
-const EtfList = lazy(() => import("./etf/EtfList.tsx"));
-const EtfPage = lazy(() => import("./etf/EtfPage.tsx"));
-const Investors = lazy(() => import("./investors/Investors.tsx"));
-const InsiderBuying = lazy(() => import("./investors/InsiderBuying.tsx"));
-const InvestorPage = lazy(() => import("./investors/Investors.tsx").then((m) => ({ default: m.InvestorPage })));
-const AlertWatcher = lazy(() => import("./watchlist/Alerts.tsx").then((m) => ({ default: m.AlertWatcher })));
-const Devices = lazy(() => import("./account/Devices.tsx"));
-const Admin = lazy(() => import("./account/Admin.tsx"));
-const Learn = lazy(() => import("./learn/Learn.tsx"));
-const Stock = lazy(() => import("./Stock.tsx").then((m) => ({ default: m.Stock })));
+const Home = ready(() => import("./home/HomePage.tsx"));
+const Screener = ready(() => import("./screener/Screener.tsx"));
+const Watchlist = ready(() => import("./watchlist/WatchlistPage.tsx"));
+const Compare = ready(() => import("./compare/Compare.tsx"));
+const HeatMap = ready(() => import("./market/HeatMap.tsx"));
+const Calendar = ready(() => import("./market/Calendar.tsx"));
+const News = ready(() => import("./market/News.tsx"));
+const EtfList = ready(() => import("./etf/EtfList.tsx"));
+const EtfPage = ready(() => import("./etf/EtfPage.tsx"));
+const Investors = ready(() => import("./investors/Investors.tsx"));
+const InsiderBuying = ready(() => import("./investors/InsiderBuying.tsx"));
+const InvestorPage = ready(() => import("./investors/Investors.tsx").then((m) => ({ default: m.InvestorPage })));
+const AlertWatcher = ready(() => import("./watchlist/Alerts.tsx").then((m) => ({ default: m.AlertWatcher })), null);
+const Devices = ready(() => import("./account/Devices.tsx"));
+const Admin = ready(() => import("./account/Admin.tsx"));
+const Learn = ready(() => import("./learn/Learn.tsx"));
+const Stock = ready(() => import("./Stock.tsx").then((m) => ({ default: m.Stock })));
 
 const icon = (d: string) => <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={d} /></svg>;
 const PAGES: [string, string, ReactNode][] = [
@@ -128,8 +129,8 @@ export function App() {
         <form method="post" action="/logout"><button className="quiet">Log out</button></form>
       </header>
       <nav className="pages" aria-label="Main">{links(PAGES.slice(0, ON_PHONE))}<More active={PAGES.slice(ON_PHONE).some(([to]) => to === at)}>{links(PAGES.slice(ON_PHONE))}</More></nav>
-      <Quiet><Suspense><AlertWatcher /></Suspense></Quiet>
-      <main id="main"><Guard key={path}><Suspense fallback={<Loading />}>{body()}</Suspense></Guard></main>
+      <Quiet><AlertWatcher /></Quiet>
+      <main id="main"><Guard key={path}>{body()}</Guard></main>
       <footer className="foot dim small">Financials come from SEC filings; prices from Finnhub and Yahoo Finance. For research only, not investment advice. <Sync /></footer>
     </>
   );

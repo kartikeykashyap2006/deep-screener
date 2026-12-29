@@ -1,5 +1,6 @@
 // Talking to the server about logins and accounts.
 import { useCallback, useEffect, useState } from "react";
+import { startOver } from "../kept.ts";
 
 export type Device = { id: string; name: string; device: string; place: string; created: number; used: number; current: boolean };
 export type Person = { id: string; username: string; label: string; created: number; seen: number | null; blocked: boolean; owner: boolean; /** How many devices may be logged in at once. The owner has no limit. */ allowed: number | null; devices: Device[] };
@@ -9,7 +10,7 @@ export type NewLink = { id: string; token: string; label: string; expires: numbe
 export async function call<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, { method, cache: "no-store", ...(body !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) })
     .catch(() => { throw new Error("Couldn't reach Deep Screener. Check your connection and try again."); });
-  if (res.status === 401) { location.reload(); throw new Error("Logged out"); }
+  if (res.status === 401) { void startOver(); throw new Error("Logged out"); }
   const answer = await res.json().catch(() => null);
   if (!res.ok || answer === null) throw new Error(answer?.error ?? "That didn't work. Try again.");
   return answer;

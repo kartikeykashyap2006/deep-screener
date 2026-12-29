@@ -66,6 +66,8 @@ There is no database of company data and no server to look after. The pipeline d
 
 The Worker does only what has to be live: prices, charts, news, new filings and insider trades. It keeps answers for a short time so that repeat visits don't use up free limits. A small SQLite store, a Durable Object, holds accounts, logins, and each person's watchlists, screens, holdings and notes. Passwords and login tokens are stored only as hashes, and repeated wrong guesses are held back.
 
+The app and its main tables are also kept on the device (`web/public/sw.js`), so it opens at once and then checks for newer figures. Prices, lists and logins are never part of that copy, and logging out deletes it.
+
 All charts, from candles to the heat map, are drawn as SVG by the project's own code. No chart library is used.
 
 ## Where the data comes from

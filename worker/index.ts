@@ -36,7 +36,7 @@ function pageOf(text: string, url: URL): string {
 }
 
 // Needed before login so the phone can install the app and show its icon.
-const OPEN = new Set(["/enter.js", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"]);
+const OPEN = new Set(["/enter.js", "/sw.js", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png"]);
 
 const TOO_MANY = "Too many attempts. Wait a minute and try again.";
 /** The forms' own script asks for a short answer, which it can ask for again if the connection drops. Without it the form works as usual. */
@@ -66,7 +66,13 @@ const YEARS_2 = "max-age=63072000";
 
 async function answer(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url), path = url.pathname;
-  if (OPEN.has(path)) return env.ASSETS.fetch(request);
+  if (OPEN.has(path)) {
+    const file = await env.ASSETS.fetch(request);
+    if (!/\.(svg|png)$/.test(path)) return file;
+    // Browsers ask for the icon again on every page.
+    const out = new Response(file.body, file); out.headers.set("Cache-Control", "public, max-age=86400");
+    return out;
+  }
   // Price data is for personal use only, so nothing else is served without a login.
   if (!env.APP_PASSWORD || !env.STORE) return html(`${env.APP_PASSWORD ? "STORE" : "APP_PASSWORD"} is not set.`, 503);
 
@@ -109,7 +115,7 @@ async function answer(request: Request, env: Env): Promise<Response> {
   out.headers.set("Cache-Control", path.startsWith("/assets/") ? "private, max-age=31536000, immutable" : "private, no-cache");
   // The page reads this to open the right person's lists. Set again if it got lost or was changed.
   if (!quick && whoIn(request.headers.get("Cookie")) !== me.person) out.headers.append("Set-Cookie", whoCookie(me.person, SESSION_DAYS));
-  if (out.headers.get("Content-Type")?.includes("html")) out.headers.set("Content-Security-Policy", policy("'self'"));
+  if (out.headers.get("Content-Type")?.includes("html")) { out.headers.set("Content-Security-Policy", policy("'self'")); out.headers.set("X-App", "1"); } // sw.js tells the app from the login page by this
   return out;
 }
 

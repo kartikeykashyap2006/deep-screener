@@ -1,5 +1,6 @@
 // Moving between pages without reloading.
 import { useState, useSyncExternalStore, type AnchorHTMLAttributes, type MouseEvent } from "react";
+import { newVersion } from "./kept.ts";
 
 const listen = (f: () => void) => { addEventListener("popstate", f); return () => removeEventListener("popstate", f); };
 /** Current path and query. Re-renders when either changes. */
@@ -10,6 +11,7 @@ export function useUrl() {
 }
 export function go(to: string) {
   keepPlace();
+  if (newVersion) { location.assign(to); return; }
   history.pushState(null, "", to);
   dispatchEvent(new PopStateEvent("popstate"));
   scrollTo(0, 0);
