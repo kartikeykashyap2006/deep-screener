@@ -1,6 +1,8 @@
 // Live prices and price history. Finnhub is the main price source and Yahoo the backup.
+import { closeOf } from "../shared/days.ts";
 import { olderWeeks, withOlder } from "../shared/older.ts";
-import type { Candles, Chart, MiniQuote, Quote, Range } from "../shared/types.ts";
+import { jumpy, mendDays, withDays } from "../shared/splits.ts";
+import type { Candles, Chart, MiniQuote, Quote, Range, Step } from "../shared/types.ts";
 import { cached, getJson, Plain } from "./http.ts";
 
 export type Env = {
@@ -22,6 +24,21 @@ const yahoo = (symbol: string, query: string) =>
 async function allMonths(symbol: string, query: string) {
   const r = await yahoo(symbol, query), older = olderWeeks(r);
   return older ? withOlder(r, await yahoo(symbol, older).catch(() => null)) : r;
+}
+
+/** Five years of days with missed splits put right, or null if none was missed. */
+const mended = (symbol: string) => cached(`m:${symbol}`, 900, async () => ({ days: mendDays(await yahoo(symbol, "range=5y&interval=1d&events=div%2Csplits")) }));
+/** After a split Yahoo now and then leaves older prices as they were. The screener repairs that, so the charts must too. */
+async function repaired(symbol: string, step: Step, answer: Promise<any>) {
+  const r = await answer;
+  const first = r.indicators.quote[0]?.close?.find((c: number | null) => c != null), before = r.meta.chartPreviousClose;
+  if (!jumpy(r, step) && !(step === "1d" && before && first && (first / before >= 4 || first / before <= 0.3))) return r;
+  const { days } = await mended(symbol).catch(() => ({ days: null }));
+  if (!days) return r;
+  const out = withDays(r, days, step), year = days.timestamp!.findIndex((t) => t > (r.meta.regularMarketTime ?? Date.now() / 1000) - 365 * 86400), q = days.indicators.quote[0];
+  // The close before the first bar isn't in the answer's own bars, so it comes from the repaired days too.
+  const prior = days.timestamp!.findLastIndex((t) => t < out.timestamp![0] - 43200);
+  return { ...out, meta: { ...r.meta, ...(before && prior >= 0 && { chartPreviousClose: q.close[prior] }), fiftyTwoWeekHigh: Math.max(...(q.high.slice(year) as number[])), fiftyTwoWeekLow: Math.min(...(q.low.slice(year) as number[])) } };
 }
 
 async function fromFinnhub(symbol: string, key?: string): Promise<Quote> {
@@ -51,16 +68,22 @@ const QUERY: Record<Range, [string, number]> = {
   MAX: ["interval=1mo&period1=-2300000000&period2=9999999999&events=div", 3600],
 };
 
-export function toChart(range: Range, r: any): Chart {
-  const m = r.meta, q = r.indicators.quote[0] ?? {};
+const STEP: Partial<Record<Range, Step>> = { "5Y": "1wk", MAX: "1mo" }, MINUTES: Partial<Record<Range, number>> = { "1D": 2, "5D": 15 };
+export function toChart(range: Range, r: any, step = STEP[range]): Chart {
+  const m = r.meta, q = r.indicators.quote[0] ?? {}, now = m.regularMarketTime ?? Infinity;
+  // Yahoo stamps every price at the start of its minutes, week or month, but it is the price at the end of them.
+  const when = (t: number, i: number) => r.ends?.[i] ?? (step === "1wk" || step === "1mo" ? closeOf(t, step, now) : MINUTES[range] && t < now ? Math.min(now, t + MINUTES[range]! * 60) : t);
   const points: [number, number][] = [];
   (r.timestamp ?? []).forEach((t: number, i: number) => {
-    const c = q.close?.[i];
-    if (c != null && t > (points.at(-1)?.[0] ?? -Infinity)) points.push([t, Math.round(c * 1e4) / 1e4]);
+    const c = q.close?.[i], at = when(t, i), before = points.at(-1)?.[0] ?? -Infinity;
+    if (c == null || at < before) return;
+    // The extra bar for "now" has the same end as the week or month it belongs to, and the newer price.
+    if (at === before) points.pop();
+    points.push([at, Math.round(c * 1e4) / 1e4]);
   });
   // The year is measured from the last close of the year before, as in the tables.
   const begin = points[0] && Date.UTC(new Date(points[0][0] * 1000).getUTCFullYear(), 0, 1) / 1000;
-  if (range === "YTD" && begin && m.chartPreviousClose > 0 && points[0][0] - begin < 12 * 86400) points.unshift([begin - 12600, Math.round(m.chartPreviousClose * 1e4) / 1e4]);
+  if (range === "YTD" && begin && !(m.firstTradeDate >= begin) && m.chartPreviousClose > 0 && points[0][0] - begin < 12 * 86400) points.unshift([begin - 12600, Math.round(m.chartPreviousClose * 1e4) / 1e4]);
   // The last bar of the day stops just short of the closing auction. End on the price shown at the top of the page.
   const last = points.at(-1);
   if (last && (range === "1D" || range === "5D") && m.regularMarketPrice && Math.abs((m.regularMarketTime ?? 0) - last[0]) < 1800) last[1] = m.regularMarketPrice;
@@ -76,7 +99,13 @@ export function toChart(range: Range, r: any): Chart {
 }
 
 export const chart = (symbol: string, range: Range) =>
-  cached(`c:${symbol}:${range}`, QUERY[range][1], async () => toChart(range, await (range === "MAX" ? allMonths : yahoo)(symbol, QUERY[range][0])));
+  cached(`c:${symbol}:${range}`, QUERY[range][1], async () => {
+    const answer = (range === "MAX" ? allMonths : yahoo)(symbol, QUERY[range][0]);
+    return toChart(range, await (range === "1D" || range === "5D" ? answer : repaired(symbol, STEP[range] ?? "1d", answer)));
+  });
+/** The last five years in smaller steps, for shares so new that weeks or months would leave only a few points. */
+export const closer = (symbol: string, range: Range, step: Step) =>
+  cached(`c:${symbol}:${range}:${step}`, 900, async () => toChart(range, await repaired(symbol, step, yahoo(symbol, `range=5y&interval=${step}&events=div`)), step));
 
 // ---- Open, high, low, close and volume
 const DAY = 86400;
@@ -96,23 +125,26 @@ export const rangesFor = (interval: Candles["interval"]) => BARS[interval][2];
 
 const round = (v: number) => (Math.abs(v) < 1 ? Math.round(v * 1e6) / 1e6 : Math.round(v * 1e4) / 1e4);
 export function toCandles(symbol: string, interval: Candles["interval"], r: any): Candles {
-  const q = r.indicators?.quote?.[0] ?? {}, out: Candles = { symbol, interval, t: [], o: [], h: [], l: [], c: [], v: [] };
-  const step = BARS[interval][0], close = interval === "1d" ? DAY / 2 : interval === "1mo" ? 27 * DAY : interval === "1wk" ? 6 * DAY : step;
-  const times: number[] = r.timestamp ?? [];
+  const q = r.indicators?.quote?.[0] ?? {}, out: Candles = { symbol, interval, t: [], ...(interval !== "1d" && { e: [] }), o: [], h: [], l: [], c: [], v: [] };
+  const step = BARS[interval][0], close = interval === "1d" ? DAY / 2 : step, long = interval === "1wk" || interval === "1mo";
+  const times: number[] = r.timestamp ?? [], now = r.meta?.regularMarketTime ?? Infinity;
   for (let i = 0; i < times.length; i++) {
-    const t = times[i], o = q.open?.[i], h = q.high?.[i], l = q.low?.[i], c = q.close?.[i], n = out.t.length - 1;
+    const t = times[i], o = q.open?.[i], h = q.high?.[i], l = q.low?.[i], c = q.close?.[i], n = out.t.length - 1, end = long ? r.ends?.[i] ?? closeOf(t, interval, now) : Math.min(Math.max(t, now), t + step);
     if (o == null || h == null || l == null || c == null || t <= (out.t[n] ?? -Infinity)) continue;
     // Yahoo ends with an extra bar for "now" that belongs to the bar before it.
-    if (i === times.length - 1 && n >= 0 && t - out.t[n] < close) {
+    if (i === times.length - 1 && n >= 0 && (long ? end === out.e![n] : t - out.t[n] < close)) {
       out.h[n] = Math.max(out.h[n], round(h)); out.l[n] = Math.min(out.l[n], round(l)); out.c[n] = round(c);
       continue;
     }
-    out.t.push(t); out.o.push(round(o)); out.h.push(round(h)); out.l.push(round(l)); out.c.push(round(c)); out.v.push(q.volume?.[i] ?? 0);
+    out.t.push(t); out.e?.push(end); out.o.push(round(o)); out.h.push(round(h)); out.l.push(round(l)); out.c.push(round(c)); out.v.push(q.volume?.[i] ?? 0);
   }
   return out;
 }
 export const candles = (symbol: string, interval: Candles["interval"], range: Range) =>
-  cached(`k:${symbol}:${interval}:${range}`, BARS[interval][1], async () => toCandles(symbol, interval, await (interval === "1mo" && range === "MAX" ? allMonths : yahoo)(symbol, `interval=${interval}&${SPAN[range]}`)));
+  cached(`k:${symbol}:${interval}:${range}`, BARS[interval][1], async () => {
+    const answer = (interval === "1mo" && range === "MAX" ? allMonths : yahoo)(symbol, `interval=${interval}&${SPAN[range]}`);
+    return toCandles(symbol, interval, await (interval === "1d" || interval === "1wk" || interval === "1mo" ? repaired(symbol, interval, answer) : answer));
+  });
 
 // ---- Many prices at once, each with a small line for the day
 export function toMini(s: any): MiniQuote | null {

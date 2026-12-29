@@ -214,7 +214,7 @@ function Page({ data }: { data: ScreenerData }) {
           <button type="button" disabled={at === pages} onClick={() => turn(at + 1)}>Next</button>
         </nav>
       )}
-      <p className="dim small">Prices and price measures: close of {date(data.priceDate)}. Financials: each company's latest SEC filing. “TTM” means the last 12 months. A dash means the figure is missing or has no meaning.</p>
+      <p className="dim small">Prices and price measures: close of {date(data.priceDate)}. Financials: each company's latest SEC filing. “TTM” means the last 12 months, or the last full year for companies that report once a year, mostly foreign ones. A dash means the figure is missing or has no meaning.</p>
 
       {selected.size > 0 && (
         <div className="scr-selected" role="region" aria-label="Selected companies">

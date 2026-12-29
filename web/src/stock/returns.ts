@@ -7,8 +7,7 @@ export function withDividends(chart: Pick<Chart, "points" | "dividends">, now = 
   const out: Month[] = [], paid = [...chart.dividends].sort((a, b) => a[0] - b[0]);
   let shares = 1, next = 0;
   for (const [at, price] of chart.points) {
-    // Yahoo stamps a month at its start but gives its closing price.
-    const d = new Date(at * 1000 + 12 * 3600e3), time = Math.min(now, Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - 1);
+    const d = new Date(at * 1000), time = Math.min(now, Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - 1);
     if (out.length && out.at(-1)!.time === time) out.pop();
     let extra = 0;
     for (; next < paid.length && paid[next][0] * 1000 <= time; next++) if (out.length) extra += paid[next][1];

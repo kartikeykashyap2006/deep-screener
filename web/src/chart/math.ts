@@ -1,5 +1,5 @@
 // The arithmetic behind the charts, kept apart from drawing so it can be tested.
-import type { Candles, Range, Value } from "../../../shared/types.ts";
+import type { Candles, Chart, Range, Step, Value } from "../../../shared/types.ts";
 
 /** Plain average of the last n values. Empty until there are n of them. */
 export function sma(values: Value[], n: number): Value[] {
@@ -23,11 +23,11 @@ export function rsi(values: number[], n = 14): Value[] {
   });
 }
 
-/** Another series' value at each time: the last one known before the next point begins. Both lists run oldest first. */
+/** Another series' value at each time: the last one known by then, or a little later in the same step, as two closes on one day can differ by minutes. Both lists run oldest first. */
 export function alignTo(times: number[], t: number[], values: Value[]): Value[] {
   let j = -1;
   return times.map((_, i) => {
-    const end = times[i + 1] ?? Infinity;
+    const next = times[i + 1] ?? Infinity, end = Math.min(next === Infinity ? next : (times[i] + next) / 2, next === Infinity ? next : times[i] + 43200);
     while (j + 1 < t.length && t[j + 1] < end) j++;
     return j < 0 ? null : values[j];
   });
@@ -38,13 +38,26 @@ export const commonStart = (series: Value[][]) => (series[0] ?? []).findIndex((_
 /** Change since the first value: 0.25 is 25% up. */
 export const rebase = (values: Value[]): Value[] => { const base = values[0]; return values.map((v) => (v === null || !base ? null : v / base - 1)); };
 
-/** Joins every k bars into one, so candles stay wide enough to see. */
+/** Bars dated by when they closed, like the prices of a line. */
+export const byClose = (c: Candles): Candles => { const { e, ...rest } = c; return e ? { ...rest, t: e } : c; };
+
+/**
+ * Shares listed a short while ago need smaller steps on the long ranges, or a week or month swallows most of their history.
+ * Then every range also starts on the same day at the same price. With several, the newest decides: they start together.
+ */
+export function stepFor(range: Range, charts: (Chart | undefined)[], now = Date.now() / 1000): Step | undefined {
+  if (range !== "5Y" && range !== "MAX") return undefined;
+  const days = (now - Math.max(...charts.map((c) => c?.points[0]?.[0] ?? -Infinity))) / 86400;
+  return days < 400 ? "1d" : range === "MAX" && days < 1800 ? "1wk" : undefined;
+}
+
+/** Joins every k bars into one, so candles stay wide enough to see. Dated by its last bar, whose close it has. */
 export function bundle(c: Candles, k: number): Candles {
   if (k <= 1) return c;
   const out: Candles = { symbol: c.symbol, interval: c.interval, t: [], o: [], h: [], l: [], c: [], v: [] };
   for (let i = 0; i < c.t.length; i += k) {
     const end = Math.min(i + k, c.t.length);
-    out.t.push(c.t[i]); out.o.push(c.o[i]); out.c.push(c.c[end - 1]);
+    out.t.push(c.t[end - 1]); out.o.push(c.o[i]); out.c.push(c.c[end - 1]);
     out.h.push(Math.max(...c.h.slice(i, end))); out.l.push(Math.min(...c.l.slice(i, end)));
     out.v.push(c.v.slice(i, end).reduce((a, b) => a + (b ?? 0), 0));
   }
@@ -75,7 +88,7 @@ export function spread(at: number[], gap: number, top: number, bottom: number): 
 export function dateLabel(range: Range, days = Infinity) {
   const intraday = range === "1D" || range === "5D";
   const format = (o: Intl.DateTimeFormatOptions) => { const f = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", ...o }); return (t: number) => f.format(t * 1000); };
-  const full = format({ month: "short", year: "numeric", ...(range !== "MAX" && { day: "numeric" }), ...(intraday && { hour: "numeric", minute: "2-digit" }) });
+  const full = format({ month: "short", year: "numeric", day: "numeric", ...(intraday && { hour: "numeric", minute: "2-digit" }) });
   if (range === "1D") { const time = format({ hour: "numeric", minute: "2-digit" }); return (t: number, long = false) => (long ? full(t) : time(t)); }
   const months = range === "1Y" || range === "5Y" || range === "MAX", years = range === "MAX" && days > 2 * 366;
   const brief = format(years ? { year: "numeric" } : months && days > 150 ? { month: "short", year: "2-digit" } : { month: "short", day: "numeric" });

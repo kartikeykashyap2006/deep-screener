@@ -23,6 +23,14 @@ async function load<T>(url: string): Promise<T> {
 }
 
 const watching = new Set<(url: string, data: unknown) => void>();
+/** An answer from before if it's recent enough, or a new one. */
+export async function keptJson<T>(url: string, maxAge: number): Promise<T> {
+  const hit = saved.get(url);
+  if (hit && Date.now() - hit.at < maxAge) return hit.data as T;
+  const data = await getJson<T>(url);
+  saved.set(url, { at: Date.now(), data });
+  return data;
+}
 /** Loads a file before anyone asks for it. */
 export const preload = async (url: string) => { if (!saved.has(url)) { const data = await getJson(url); saved.set(url, { at: Date.now(), data }); } };
 // The copy on this device was shown first, and newer figures have arrived since.

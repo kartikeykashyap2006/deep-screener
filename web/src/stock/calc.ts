@@ -31,8 +31,18 @@ export function priceGrowth(points: Points, years: number, now = points.at(-1)?.
   const end = points.at(-1);
   if (!end || !now) return null;
   const want = end[0] - years * 365.25 * 86400;
-  const start = points.findLast(([t]) => t <= want + 5 * 86400);
-  return !start || want - start[0] > 45 * 86400 ? null : (now / start[1]) ** (1 / years) - 1;
+  const start = points.reduce((a, b) => (Math.abs(b[0] - want) < Math.abs(a[0] - want) ? b : a));
+  return Math.abs(want - start[0]) > 20 * 86400 ? null : (now / start[1]) ** (1 / years) - 1;
+}
+
+/** The month-end price nearest to the end of a reporting period, by the same rule as the screener. */
+export function closeNear(points: Points): (iso: string) => Value {
+  return (iso) => {
+    const want = Date.parse(iso) / 1000 + 21 * 3600;
+    let best: Value = null, gap = 21 * 86400;
+    for (const [t, price] of points) { const d = Math.abs(t - want); if (d < gap) { gap = d; best = price; } }
+    return best;
+  };
 }
 
 /** Banks, insurers and property trusts work differently, so some ratios don't suit them. */
@@ -169,9 +179,9 @@ export function multipleAt(kind: Multiple, price: number, get: (key: string) => 
 }
 
 export type Moment = { time: number; price: number; value: Value };
-/** A multiple for every month. Yahoo stamps a month at its start but gives its closing price. */
+/** A multiple for every month. */
 export function multipleHistory(kind: Multiple, points: Points, list: Known[], dividends: Points, now = Date.now()): Moment[] {
-  const ends = points.map(([t]) => { const d = new Date(t * 1000 + 12 * 3600e3); return Math.min(now, Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - 1); });
+  const ends = points.map(([t]) => { const d = new Date(t * 1000); return Math.min(now, Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - 1); });
   const year = kind === "dividendYield" ? ends.map((end) => dividends.reduce((s, [at, a]) => (at * 1000 > end - 365 * DAY && at * 1000 <= end ? s + a : s), 0)) : [];
   // A payment a few days early or late leaves 3 or 5 in one month's window. The middle of three months hides that, not real changes.
   const steady = (i: number) => (i && i < year.length - 1 ? median(year.slice(i - 1, i + 2)) : year[i] ?? null);
@@ -203,9 +213,13 @@ export function today(c: Company, price?: number, paid: Value = null): Now {
   const apart = filed !== null && own !== null && !(filed < 0 && own > 0) && (own > 0 && filed / own > 6 || filed > 0.02 && own < -0.02);
   const eps = apart ? own : filed, equity = t("equity"), end = Date.parse(c.ttm.ends[0]);
   const old = [c.quarterly, c.annual].map((x) => cellOf(x, "equity", x.ends.findIndex((e) => Math.abs(end - Date.parse(e) - 365 * DAY) < 20 * DAY))).find((v) => v !== null) ?? null;
+  // The same limits as the screener: figures this far off are a wrong share count or unit, clients' money in the cash flow of a bank or broker,
+  // or the shares of a merged company over the sales of one half.
+  const upTo = (v: Value, max: number): Value => (v !== null && v <= max && !c.merged ? v : null), pe = profit !== null && profit < 0 ? null : eps === null ? ratio(cap, profit) : ratio(price ?? null, eps);
+  const fcf = c.sector === "Financials" && (t("freeCashFlow") ?? 0) > (t("revenue") ?? Infinity) || c.merged ? null : t("freeCashFlow");
   return {
-    cap, ev, eps, pe: profit !== null && profit < 0 ? null : eps === null ? ratio(cap, profit) : ratio(price ?? null, eps), ps: ratio(cap, t("revenue")), pb: ratio(cap, equity), pfcf: ratio(cap, t("freeCashFlow")),
-    evEbitda: ev === null || ev <= 0 ? null : ratio(ev, t("ebitda")), fcfYield: ratio(t("freeCashFlow"), cap),
+    cap, ev, eps, pe: pe !== null && pe > 0 && (pe < 0.2 || pe > 1e4) ? null : pe, ps: upTo(ratio(cap, t("revenue")), 5000), pb: upTo(ratio(cap, equity), 1000), pfcf: ratio(cap, fcf),
+    evEbitda: ev === null || ev <= 0 || c.merged ? null : ratio(ev, t("ebitda")), fcfYield: ratio(fcf, cap),
     operatingMargin: ratio(t("operatingIncome"), t("revenue")), netMargin: ratio(t("netIncome"), t("revenue")),
     roe: equity === null || equity <= 0 || (old !== null && old <= 0) ? null : ratio(t("netIncome"), old === null ? equity : (equity + old) / 2),
     debtToEquity: ratio(debt, equity), netDebtToEbitda: debt === null || cash === null ? null : ratio(debt - cash, t("ebitda")),
@@ -216,8 +230,8 @@ export function today(c: Company, price?: number, paid: Value = null): Now {
 
 // ---- Dividends. The streaks come from the same functions as the screener, so both pages agree.
 /** Dividends without one-off specials. */
-export function regularOnly(dividends: Points): Points {
-  const keep = new Set(regularDividends(dividends.map(([t, amount]) => ({ date: new Date(t * 1000).toISOString(), amount }))).map((d) => d.date));
+export function regularOnly(dividends: Points, price?: Value): Points {
+  const keep = new Set(regularDividends(dividends.map(([t, amount]) => ({ date: new Date(t * 1000).toISOString(), amount })), price).map((d) => d.date));
   return dividends.filter(([t]) => keep.has(new Date(t * 1000).toISOString()));
 }
 export type DividendYear = { year: number; total: number; payments: number };
@@ -237,9 +251,9 @@ export type DividendRecord = {
   /** Lower years among the last ten, and how many years could be compared. */
   cuts10: number; compared: number; growth: Record<1 | 5 | 10, Value>;
 };
-export function dividendRecord(dividends: Points, firstPrice: number, now = Date.now()): DividendRecord {
+export function dividendRecord(dividends: Points, firstPrice: number, now = Date.now(), price?: Value): DividendRecord {
   const iso = (t: number) => new Date(t).toISOString().slice(0, 10), from = iso(now - 365 * DAY), today = iso(now);
-  const all = dividends.map(([t, amount]) => ({ date: iso(t * 1000), amount })), regular = regularDividends(all);
+  const all = dividends.map(([t, amount]) => ({ date: iso(t * 1000), amount })), regular = regularDividends(all, price);
   const recent = (list: typeof all) => list.filter((d) => d.date > from && d.date <= today), sum = (list: typeof all) => list.reduce((s, d) => s + d.amount, 0);
   const totals = dividendYears(regular, iso(firstPrice * 1000), today), paid12 = sum(recent(regular)), active = paid12 > 0;
   return {

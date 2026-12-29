@@ -43,7 +43,8 @@ export default function Valuation({ company, price }: { company: Company; price?
   if (!chart) return <Loading what="Loading price history…" />;
   const { part, each } = drawn, times = part.map((m) => m.time), lender = special(company);
   const length = range === "max" || usual.years < Number(range) - 0.5 ? `the ${Math.max(1, Math.round(usual.years))} years we have` : `the last ${range} years`;
-  const more = usual.below ?? 0, typical = sector.of(kind === "dividendYield" ? "dividendYield" : kind);
+  // Past years count one class of shares only and today's value counts them all.
+  const uneven = !!c.mixedShares && kind !== "pe" && !share, more = usual.below ?? 0, typical = sector.of(kind === "dividendYield" ? "dividendYield" : kind);
   // One month of tiny earnings can send a ratio into the hundreds and flatten everything else.
   const limit = usual.high ? Math.max(usual.high * 3, (live ?? 0) * 1.1) : Infinity;
   return (
@@ -59,7 +60,7 @@ export default function Valuation({ company, price }: { company: Company; price?
       : (
         <>
           <p className="stk-lead">
-            {live === null ? <>There is no {name} today, because {BLANK[kind]}.</> : <><Term help={helpFor(kind)}>{name}</Term> of <b>{show(live)}</b> is {more >= 0.5 ? <>lower than <b>{percent(more, 0)}</b></> : <>higher than <b>{percent(1 - more, 0)}</b></>} of {length}.</>}
+            {uneven ? <>{name} is <b>{show(live)}</b> today, but it can't be compared with the past: {company.name}'s older reports count only some of its shares.</> : live === null ? <>There is no {name} today, because {c.merged && kind !== "pe" && !share ? "it has just merged and its reports don't show the combined company yet" : (kind === "pfcf" && company.sector === "Financials" && (c.ttm.rows.freeCashFlow?.[0] ?? 0) > 0) ? "its cash flow includes money that belongs to its clients" : BLANK[kind]}.</> : <><Term help={helpFor(kind)}>{name}</Term> of <b>{show(live)}</b> is {more >= 0.5 ? <>lower than <b>{percent(more, 0)}</b></> : <>higher than <b>{percent(1 - more, 0)}</b></>} of {length}.</>}
           </p>
           <p className="dim small">Usually {show(usual.low)} to {show(usual.high)}, with {show(usual.median)} in the middle.{typical !== null && <> Middle of the {sector.sector} sector today: {show(typical)}.</>}</p>
           <Lines name={name} times={times} series={[{ name, values: part.map((m) => m.value) }]} format={show} tick={(v) => (share ? percent(v, 1) : fixed(v, v < 10 ? 1 : 0))} band={[usual.low, usual.high]} middle={usual.median} limit={limit}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { MiniQuote } from "../../../shared/types.ts";
+import { priceTime } from "../format.ts";
 import { getJson } from "../data.ts";
 
 export type Quotes = Record<string, MiniQuote>;
@@ -40,6 +41,6 @@ export const dayChange = (q: MiniQuote | undefined) => (q && q.previousClose ? q
 export function asOf(quotes: Quotes, symbols: string[]): string {
   const time = Math.max(0, ...symbols.map((s) => quotes[s]?.time ?? 0));
   if (!time) return "";
-  const when = new Date(time).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  return Date.now() - time > STALE ? `Prices at ${when}, the last trade` : `Live prices, ${when}`;
+  const stale = Date.now() - time > STALE, when = priceTime(time, stale);
+  return stale ? `Prices at ${when}, the last trade` : `Live prices, ${when}`;
 }

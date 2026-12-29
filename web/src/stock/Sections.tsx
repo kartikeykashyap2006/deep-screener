@@ -94,8 +94,8 @@ export const SmallCharts = memo(function SmallCharts({ c }: { c: Company }) {
   );
 });
 
-export const Growth = memo(function Growth({ c, points }: { c: Company; points?: Points }) {
-  const t = c.annual, spans = [1, 3, 5, 10, 15], rows = spans.map((n) => [n, ...["revenue", "epsDiluted", "freeCashFlow"].map((k) => yearlyGrowth(t, k, n)), points ? priceGrowth(points, n) : null] as const);
+export const Growth = memo(function Growth({ c, points, year = null }: { c: Company; points?: Points; year?: Value }) {
+  const t = c.annual, spans = [1, 3, 5, 10, 15], rows = spans.map((n) => [n, ...["revenue", "epsDiluted", "freeCashFlow"].map((k) => yearlyGrowth(t, k, n)), n === 1 && year !== null ? year : points ? priceGrowth(points, n) : null] as const);
   if (rows.every((r) => r.slice(1).every((v) => v === null))) return null;
   return (
     <section className="stk-section">

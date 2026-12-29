@@ -2,7 +2,7 @@
 import { RANGES, type Range } from "../shared/types.ts";
 import { analysts, calendar, earnings } from "./finnhub.ts";
 import { cached, Plain } from "./http.ts";
-import { candles, chart, isInterval, market, quote, quotes, rangesFor, type Env } from "./market.ts";
+import { candles, chart, closer, isInterval, market, quote, quotes, rangesFor, type Env } from "./market.ts";
 import { news } from "./news.ts";
 import { listsOf, type Me } from "./people.ts";
 import { MAX_BYTES } from "./store.ts";
@@ -81,7 +81,10 @@ async function route(request: Request, url: URL, env: Env, me: Me): Promise<Answ
     case "quote": return { body: await quote(symbol, env) };
     case "chart": {
       const range = q.get("range") as Range;
-      return RANGES.includes(range) ? { body: await chart(symbol, range) } : bad("Unknown range");
+      if (!RANGES.includes(range)) return bad("Unknown range");
+      const step = q.get("step");
+      if (step === null) return { body: await chart(symbol, range) };
+      return (range === "5Y" || range === "MAX") && (step === "1d" || step === "1wk") ? { body: await closer(symbol, range, step) } : bad("Unknown step");
     }
     case "news": return { body: await news(symbol, env) };
     case "earnings": return { body: await earnings(symbol, env) };

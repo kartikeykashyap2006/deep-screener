@@ -21,7 +21,7 @@ test("RSI is 100 when a price only rises, 0 when it only falls, and matches a wo
 });
 
 test("a daily series lines up with weekly points by the end of each week, never by a later one", () => {
-  assert.deepEqual(alignTo([10, 20, 30], [8, 12, 19, 20, 33], [1, 2, 3, 4, 5]), [3, 4, 5]);
+  assert.deepEqual(alignTo([10, 20, 30], [8, 12, 19, 20, 33], [1, 2, 3, 4, 5]), [2, 4, 5]);
   assert.deepEqual(alignTo([1, 2, 3], [2], [7]), [null, 7, 7]);
 });
 
@@ -36,7 +36,7 @@ test("lines are compared from the first date they all have", () => {
 
 test("joined candles keep the first open, last close, extremes and total volume", () => {
   const c: Candles = { symbol: "X", interval: "1d", t: [1, 2, 3], o: [5, 6, 7], h: [9, 8, 7.5], l: [4, 5, 6], c: [6, 7, 6.5], v: [10, 20, 30] };
-  assert.deepEqual(bundle(c, 2), { symbol: "X", interval: "1d", t: [1, 3], o: [5, 7], h: [9, 7.5], l: [4, 6], c: [7, 6.5], v: [30, 30] });
+  assert.deepEqual(bundle(c, 2), { symbol: "X", interval: "1d", t: [2, 3], o: [5, 7], h: [9, 7.5], l: [4, 6], c: [7, 6.5], v: [30, 30] });
 });
 
 test("labels move apart but stay inside the chart", () => {
@@ -48,5 +48,5 @@ test("times are written in New York time", () => {
   const t = Date.UTC(2025, 0, 2, 15, 30) / 1000;
   assert.match(dateLabel("1D")(t), /^10:30\sAM$/);
   assert.equal(dateLabel("1Y")(t, true), "Jan 2, 2025");
-  assert.equal(dateLabel("MAX")(t, true), "Jan 2025");
+  assert.equal(dateLabel("MAX")(t, true), "Jan 2, 2025");
 });

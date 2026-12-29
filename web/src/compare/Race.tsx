@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { RANGES, type Range, type Value } from "../../../shared/types.ts";
 import { alignTo, commonStart, dateLabel, rebase } from "../chart/math.ts";
 import { Plot, type Line } from "../chart/Plot.tsx";
-import { useCharts } from "../chart/useCharts.ts";
+import { useFitted } from "../chart/useCharts.ts";
 import { fixed, percent } from "../format.ts";
 import { Segments } from "../ui.tsx";
 
@@ -13,7 +13,7 @@ const long = (r: Range) => r === "5Y" || r === "MAX";
 export function Race({ symbols, slots, range, onRange }: { symbols: string[]; slots: Record<string, number>; range: Range; onRange: (r: Range) => void }) {
   const [minute, setMinute] = useState(0), [log, setLog] = useState(false);
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) setMinute((n) => n + 1); }, 60_000); return () => clearInterval(t); }, []);
-  const { charts, failed, retry, range: at } = useCharts(symbols, range, minute);
+  const { charts, failed, retry, range: at } = useFitted(symbols, range, minute);
   const view = useMemo(() => {
     const ready = symbols.filter((s) => (charts[s]?.points.length ?? 0) > 1);
     if (!ready.length) return null;

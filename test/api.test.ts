@@ -110,8 +110,8 @@ test("a new device takes over what is saved online", () => {
 
 test("bars: gaps are dropped and the extra last bar joins the one before", () => {
   const bar = (t: number[], c: (number | null)[]) => ({ timestamp: t, indicators: { quote: [{ open: c, high: c.map((x) => x && x + 1), low: c.map((x) => x && x - 1), close: c, volume: c.map(() => 5) }] } });
-  const week = 7 * 86400, k = toCandles("A", "1wk", bar([0, week, 2 * week, 2 * week + 3 * 86400], [10, null, 12, 20]));
-  assert.deepEqual([k.t, k.c, k.h, k.l, k.v], [[0, 2 * week], [10, 20], [11, 21], [9, 11], [5, 5]]);
+  const week = 7 * 86400, start = Date.UTC(2026, 10, 2, 5) / 1000, k = toCandles("A", "1wk", bar([start, start + week, start + 2 * week, start + 2 * week + 3 * 86400], [10, null, 12, 20]));
+  assert.deepEqual([k.t, k.c, k.h, k.l, k.v], [[start, start + 2 * week], [10, 20], [11, 21], [9, 11], [5, 5]]);
 });
 test("a year-to-date chart starts at the last close of the year before", () => {
   const jan2 = Date.UTC(2026, 0, 2, 14, 30) / 1000, bars = (t: number) => ({ meta: { chartPreviousClose: 69.91 }, timestamp: [t, t + 86400], indicators: { quote: [{ close: [69.12, 67.94] }] } });

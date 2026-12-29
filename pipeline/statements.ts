@@ -614,6 +614,26 @@ function balancedSales(sales: Series, read: (tag: string) => Series): Series {
   });
 }
 
+/**
+ * EchoStar wrote off its network, and depreciation really did fall by more than half. It shows in last year's fourth quarter,
+ * which is what the full year leaves over: this year's quarters are of its size. Next to quarters with one part only it would be far larger.
+ */
+function stillFits(fourth: Value, quarters: Value[]): boolean {
+  const now = quarters.filter((v) => v !== null);
+  return fourth !== null && fourth > 0 && now.length > 0 && now.reduce((a, b) => a + b, 0) / now.length >= 0.5 * fourth;
+}
+
+/**
+ * The quarter's number. A short year, such as a new company's first, doesn't start with its first quarter, so there it counts back
+ * from the usual end of the year: a September quarter is the third. After a takeover the year stops early, but March stays the first.
+ */
+export function quarterNumber(years: Pick<Year, "start" | "end">[], i: number, end: number, q: number): number {
+  const full = (y: Pick<Year, "start" | "end">) => y.end - y.start > 340, y = years[i];
+  if (full(y)) return q + 1;
+  const usual = years.slice(0, i).findLast(full) ?? years.slice(i + 1).find(full) ?? y, left = (((usual.end - end + 20) % 365.25) + 365.25) % 365.25 - 20;
+  return Math.min(4, Math.max(1, 4 - Math.round(left / 91.25)));
+}
+
 export function buildStatements(filed: Facts, splits: Split[], isBank = false, hedges = false, lender = false) {
   const facts = withoutWholeDebt(withOwnersProfit(withOffering(ownReports(filed))));
   const years = findYears(facts);
@@ -695,10 +715,13 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
   const closed = years.map((y, i) => ({ y, i })).filter(({ y }) => !y.open && !y.stub);
   const annual: Table = { labels: closed.map(({ y }) => `FY ${y.label}`), ends: closed.map(({ y }) => iso(y.end)), rows: {} };
   let cells: { label: string; end: number; i: number; q: number }[] = [];
+  let number = 0;
   years.forEach((y, i) => [...y.quarters, y.open ? null : y.end].forEach((end, q) => {
     // A short year after a full one with the same name: call its quarters by their last month.
     const again = y.stub && y.label === years[i - 1]?.label;
-    if (end !== null) cells.push({ label: again ? `${new Date(end * DAY).toLocaleString("en-US", { month: "short", timeZone: "UTC" })} ${y.label}` : `Q${q + 1} ${y.label}`, end, i, q });
+    if (q === 0) number = 0;
+    if (end !== null) number = Math.min(4, Math.max(number + 1, quarterNumber(years, i, end, q)));
+    if (end !== null) cells.push({ label: again ? `${new Date(end * DAY).toLocaleString("en-US", { month: "short", timeZone: "UTC" })} ${y.label}` : `Q${number} ${y.label}`, end, i, q });
   }));
   // Fiscal years overlap when a company moves its year end.
   cells = cells.sort((a, b) => a.end - b.end || a.i - b.i).filter((c, i, all) => !all[i + 1] || all[i + 1].end - c.end > 20);
@@ -744,6 +767,11 @@ export function buildStatements(filed: Facts, splits: Split[], isBank = false, h
       const viaQuarters = joined ? total(q) : null;
       // Sales below zero means the label changed between the reports being combined.
       const sane = (v: Value) => (name === "revenue" && v !== null && v < 0 ? null : v);
+      // Nvidia's year adds depreciation to amortization while its quarters give both in one figure, so the four quarters
+      // themselves are safest. Not after a spin-off, where the older ones still count the part that left.
+      if (name === "depreciation" && rebased === undefined && viaQuarters !== null && q.every((v) => v! >= 0) && (!usable || s.year[i - 1] === null || viaQuarters >= 0.6 * s.year[i - 1]! || stillFits(s.quarter[i - 1][3], s.quarter[i]))) {
+        ttm.rows[name] = [viaQuarters]; continue;
+      }
       // Depreciation hardly moves within a year. Far below last year's figure, the parts came from different labels.
       if (name === "depreciation" && usable && s.year[i - 1] !== null && (viaYear ?? viaQuarters ?? 0) < 0.6 * s.year[i - 1]!) {
         ttm.rows[name] = [viaQuarters !== null && viaQuarters >= 0.6 * s.year[i - 1]! ? viaQuarters : s.year[i - 1]]; continue;

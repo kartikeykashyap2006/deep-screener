@@ -17,7 +17,7 @@ import { Term } from "./ui.tsx";
 type Row = [name: string, help: string, value: ReactNode, context?: ReactNode];
 export function Overview({ company, price }: { company: Company; price?: number }) {
   const base = `/api/chart/${company.symbol}?range=`;
-  const day = useJson<Chart>(`${base}1D`).data, five = useJson<Chart>(`${base}5Y`).data, market = useJson<Chart>("/api/chart/SPY?range=5Y").data;
+  const day = useJson<Chart>(`${base}1D`).data, year = useJson<Chart>(`${base}1Y`).data?.market, five = useJson<Chart>(`${base}5Y`).data, market = useJson<Chart>("/api/chart/SPY?range=5Y").data;
   const basics = useBasics(company), { c, chart, dividends } = basics, usual = useUsual(basics), sector = useSector(company);
   // The screener's figure first, so both pages show the same one.
   const screened = sector.data && sector.row >= 0 ? valueOf(sector.data, "beta", sector.row) : null;
@@ -46,14 +46,16 @@ export function Overview({ company, price }: { company: Company; price?: number 
   };
   const recent: Row[] = [["Revenue", "revenue"], ["Net income", "netIncome"], ["EPS", "epsDiluted"], ["Free cash flow", "freeCashFlow"]].map(([name, k]) =>
     [`${name} (${last})`, `The latest quarter alone. The percentage compares it with the same quarter a year earlier. ${helpFor(k === "epsDiluted" ? "eps" : k) ?? ""}`, quarter(k, (v) => (k === "epsDiluted" ? fixed(v) : short(v, "$")))]);
+  // Companies that file once a year, mostly foreign ones, have no newer 12 months than their last full year.
+  const span = c.quarterly.ends.length ? "TTM" : c.annual.labels.at(-1) ?? "TTM";
   const left: Row[] = [
     ["Market cap", helpFor("marketCap"), short(now.cap, "$")],
     ...(c.young ? recent : []),
     ...(c.young ? [] : [
-      ["Revenue (TTM)", helpFor("revenue"), <>{short(t("revenue"), "$")}{change("revenue")}</>],
-      ["Net income (TTM)", helpFor("netIncome"), <>{short(t("netIncome"), "$")}{change("netIncome")}</>],
-      ["EPS (TTM)", "Earnings per share: a year of profit divided by the number of shares.", <>{fixed(now.eps)}{now.eps !== null && change("epsDiluted")}</>],
-      ["Free cash flow (TTM)", helpFor("freeCashFlow"), <>{short(t("freeCashFlow"), "$")}{change("freeCashFlow")}</>],
+      [`Revenue (${span})`, helpFor("revenue"), <>{short(t("revenue"), "$")}{change("revenue")}</>],
+      [`Net income (${span})`, helpFor("netIncome"), <>{short(t("netIncome"), "$")}{change("netIncome")}</>],
+      [`EPS (${span})`, "Earnings per share: a year of profit divided by the number of shares.", <>{fixed(now.eps)}{now.eps !== null && change("epsDiluted")}</>],
+      [`Free cash flow (${span})`, helpFor("freeCashFlow"), <>{short(t("freeCashFlow"), "$")}{change("freeCashFlow")}</>],
     ] satisfies Row[]),
     ["P/E ratio", helpFor("pe"), now.pe === null && loss ? "Loss-making" : fixed(now.pe), times("pe")],
     ["Price / sales", helpFor("ps"), fixed(now.ps), times("ps")],
@@ -67,7 +69,7 @@ export function Overview({ company, price }: { company: Company; price?: number 
     ["Open", "The first price of the latest trading day.", fixed(m?.open)],
     ["Previous close", "The last price of the trading day before.", fixed(day?.previousClose)],
     ["Day's range", "The lowest and highest price on the latest trading day.", m ? `${fixed(m.dayLow)} – ${fixed(m.dayHigh)}` : NONE],
-    ["52-week range", "The lowest and highest price over the last year.", m ? `${fixed(m.yearLow)} – ${fixed(m.yearHigh)}` : NONE],
+    ["52-week range", "The lowest and highest price over the last year.", year ?? m ? `${fixed((year ?? m)!.yearLow)} – ${fixed((year ?? m)!.yearHigh)}` : NONE],
     ["Beta (5 years)", helpFor("beta"), fixed(risk), beside(null, "beta", (v) => fixed(v))],
     ["Dividends (12 mo)", "Regular dividends on one share over the last 12 months, and as a share of today's price.", !dividends ? NONE : dividends.paid12 ? `$${fixed(dividends.paid12)} (${percent(now.dividendYield)})` : "None", dividends?.paid12 ? beside(usual.dividendYield?.median, "dividendYield", (v) => percent(v)) : null],
     ["Latest dividend", "The most recent payment, by ex-dividend date. You had to own the share before that day to get it.", dividends?.last ? `$${fixed(dividends.last[1], dividends.last[1] < 0.1 ? 3 : 2)} on ${date(new Date(dividends.last[0] * 1000).toISOString().slice(0, 10))}` : NONE],
@@ -78,7 +80,7 @@ export function Overview({ company, price }: { company: Company; price?: number 
     ["Financials up to", "The end of the latest period the company has reported.", company.ttm.ends[0] ? date(company.ttm.ends[0]) : NONE],
   ];
   // A company with a price but no statements shows only what is known.
-  const stats = (all: Row[]) => { const rows = company.bare ? all.filter((r) => r[2] !== NONE && !/\(TTM\)/.test(r[0])) : all; return rows.length ? <dl>{rows.map(([k, help, v, extra]) => <div key={k}><dt><Term help={help}>{k}</Term></dt><dd>{v}</dd>{extra && <dd className="stk-usual">{extra}</dd>}</div>)}</dl> : null; };
+  const stats = (all: Row[]) => { const rows = company.bare ? all.filter((r) => r[2] !== NONE && !/\((TTM|FY \d+)\)/.test(r[0])) : all; return rows.length ? <dl>{rows.map(([k, help, v, extra]) => <div key={k}><dt><Term help={help}>{k}</Term></dt><dd>{v}</dd>{extra && <dd className="stk-usual">{extra}</dd>}</div>)}</dl> : null; };
   return (
     <>
       <ForeignNote company={company} />
@@ -91,7 +93,7 @@ export function Overview({ company, price }: { company: Company; price?: number 
       <StandOut symbol={company.symbol} context={context} />
       <SalesParts c={c} />
       <SmallCharts c={c} />
-      <Growth c={c} points={chart?.points} />
+      <Growth c={c} points={chart?.points} year={sector.data && sector.row >= 0 ? valueOf(sector.data, "return1Y", sector.row) : null} />
       <Peers data={sector.data} row={sector.row} />
       <Holders symbol={company.symbol} />
       <Note symbol={company.symbol} />

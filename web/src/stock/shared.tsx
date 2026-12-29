@@ -13,19 +13,22 @@ export function useBasics(company: Company) {
   const { data: chart, error, retry } = useJson<Chart>(`/api/chart/${company.symbol}?range=MAX`, HOUR);
   const basics = useMemo(() => {
     const { company: c, estimated } = withShares(inDollars(company), chart?.dividends ?? []);
-    return { c, estimated, known: knownFigures(c), regular: regularOnly(chart?.dividends ?? []), dividends: chart ? dividendRecord(chart.dividends, chart.points[0]?.[0] ?? Date.now() / 1000) : null };
+    const price = chart?.points.at(-1)?.[1] ?? null;
+    return { c, estimated, known: knownFigures(c), regular: regularOnly(chart?.dividends ?? [], price), dividends: chart ? dividendRecord(chart.dividends, chart.points[0]?.[0] ?? Date.now() / 1000, Date.now(), price) : null };
   }, [company, chart]);
   return { ...basics, chart, error, retry };
 }
 export type Basics = ReturnType<typeof useBasics>;
 
 const USUAL = ["pe", "ps", "pb", "pfcf", "evEbitda", "dividendYield"] as const satisfies Multiple[];
-export function useUsual({ chart, known, regular }: Basics): Partial<Record<Multiple, Summary>> {
+export function useUsual({ c, chart, known, regular }: Basics): Partial<Record<Multiple, Summary>> {
   return useMemo(() => {
     if (!chart) return {};
     const points = chart.points.slice(-122);
-    return Object.fromEntries(USUAL.map((k) => [k, summarise(multipleHistory(k, points, known, regular), 10, null)]));
-  }, [chart, known, regular]);
+    // Past years count one class of shares only and today's value counts them all, so ratios built on it can't be compared.
+    const fair = c.mixedShares ? (["pe", "dividendYield"] as const) : USUAL;
+    return Object.fromEntries(fair.map((k) => [k, summarise(multipleHistory(k, points, known, regular), 10, null)]));
+  }, [c, chart, known, regular]);
 }
 /** The middle of the last ten yearly figures, once there are at least five. */
 export const usualOf = (row: Value[] | undefined): Value => { const v = (row ?? []).slice(-10).filter((x) => x !== null); return v.length >= 5 ? median(v) : null; };

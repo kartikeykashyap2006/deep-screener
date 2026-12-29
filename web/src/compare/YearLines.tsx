@@ -5,6 +5,7 @@ import { Plot, type Line } from "../chart/Plot.tsx";
 import { useCharts } from "../chart/useCharts.ts";
 import { getJson } from "../data.ts";
 import { percent, short } from "../format.ts";
+import { closeNear } from "../stock/calc.ts";
 import { Link } from "../nav.tsx";
 import { Failed, Segments, show } from "../ui.tsx";
 import { yearly } from "./yearly.ts";
@@ -33,10 +34,7 @@ export function YearLines({ symbols, slots, metric, onMetric }: { symbols: strin
   const grows = series.kind === "money" || series.kind === "price" || series.kind === "volume";
   const view = useMemo(() => {
     const ready = symbols.filter((s) => found[s]);
-    const maps = ready.map((s) => {
-      const months = new Map((prices[s]?.points ?? []).map(([t, p]) => [new Date(t * 1000).toISOString().slice(0, 7), p]));
-      return yearly(found[s], series.id, (iso) => months.get(iso.slice(0, 7)) ?? null);
-    });
+    const maps = ready.map((s) => yearly(found[s], series.id, closeNear(prices[s]?.points ?? [])));
     const known = maps.flatMap((m) => [...m].filter(([, v]) => v !== null).map(([y]) => y));
     if (!known.length) return null;
     const last = Math.max(...known), first = Math.max(Math.min(...known), span === "all" ? 0 : last - Number(span) + 1);

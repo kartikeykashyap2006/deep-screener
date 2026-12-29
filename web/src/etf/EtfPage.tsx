@@ -5,7 +5,7 @@ import type { EtfFile } from "../../../pipeline/etf-types.ts";
 import { StockChart } from "../chart/StockChart.tsx";
 import { Picker } from "../compare/Picker.tsx";
 import { useJson, useQuote } from "../data.ts";
-import { date, fixed, NONE, percent, short } from "../format.ts";
+import { date, fixed, NONE, percent, priceTime, short } from "../format.ts";
 import { Link, replace, useUrl } from "../nav.tsx";
 import { useScreener } from "../screenerData.ts";
 import { addRecent } from "../store.ts";
@@ -150,7 +150,7 @@ export default function EtfPage({ symbol }: { symbol: string }) {
       <div className="now">
         <span className="price">{quote ? fixed(quote.price) : fund.price !== null && quoteError ? fixed(fund.price) : "…"}</span>
         {quote && change !== null && <span className={change >= 0 ? "up" : "down"}>{change >= 0 ? "▲" : "▼"} {fixed(Math.abs(change))} ({percent(Math.abs(change) / quote.previousClose)})</span>}
-        <span className="dim when">{quote ? `${stale ? "At last close" : "Live"} · ${new Date(quote.time).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · ${quote.source}` : quoteError && fund.priced ? `Saved price from ${date(fund.priced)}` : quoteError}</span>
+        <span className="dim when">{quote ? `${stale ? "At last close" : "Live"} · ${priceTime(quote.time, !!stale)} · ${quote.source}` : quoteError && fund.priced ? `Saved price from ${date(fund.priced)}` : quoteError}</span>
       </div>
       {about && <p className="etf-note">{about}</p>}
       <div className="etf-front">

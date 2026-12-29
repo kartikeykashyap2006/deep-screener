@@ -10,6 +10,10 @@ export type Company = {
   usdRate?: number; adrRatio?: number | null;
   /** Remarks for the reader about where the figures come from or what is left out. */
   notes?: string[];
+  /** A merger since the latest report moved the share count by over 15%: ratios of market cap to the old figures are left out. */
+  merged?: true;
+  /** Past share counts are on another basis than today's, often one class instead of all: past market value can't be compared with today's. */
+  mixedShares?: true;
   /** The screener's own figures for the last 12 months, so that no page disagrees with it. */
   latest?: Partial<Record<"revenueGrowth" | "epsGrowth" | "roe" | "roa" | "roic", Value>>;
   /** Where the sales come from, out of the yearly reports. */
@@ -47,7 +51,9 @@ export type Quote = { source: "Finnhub" | "Yahoo"; price: number; previousClose:
 export type Market = { dayHigh: Value; dayLow: Value; yearHigh: Value; yearLow: Value; volume: Value; open: Value };
 export const RANGES = ["1D", "5D", "1M", "6M", "YTD", "1Y", "5Y", "MAX"] as const;
 export type Range = (typeof RANGES)[number];
-// Each point is [unix seconds, close].
+/** How far apart the points of a long chart are. */
+export type Step = "1d" | "1wk" | "1mo";
+// Each point is [when that close was in unix seconds, close].
 export type Chart = { range: Range; points: [number, number][]; previousClose: Value; market: Market; dividends: [number, number][] };
 
 // ---- Screener. Columns, so row i of every list is the same company. Largest first.
@@ -66,7 +72,7 @@ export type SeriesHistory = Value[][];
 
 // ---- Served by the worker
 export type MiniQuote = { price: number; previousClose: number; time: number; spark?: number[] };
-export type Candles = { symbol: string; interval: "1m" | "5m" | "15m" | "1h" | "1d" | "1wk" | "1mo"; t: number[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[] };
+export type Candles = { symbol: string; interval: "1m" | "5m" | "15m" | "1h" | "1d" | "1wk" | "1mo"; t: number[]; /** When each bar closed. Missing for days, which `t` names already. */ e?: number[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[] };
 export type NewsItem = { title: string; url: string; source: string; time: number; summary?: string; image?: string };
 export type Filing = { form: string; date: string; period?: string; title: string; url: string };
 export type InsiderTrade = { date: string; filed: string; name: string; role: string; kind: "Buy" | "Sell" | "Award" | "Exercise" | "Tax" | "Gift" | "Other"; shares: number; price: Value; value: Value; held: Value; url: string };

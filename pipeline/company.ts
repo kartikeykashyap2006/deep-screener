@@ -7,7 +7,7 @@ import { fillFromClasses } from "./classes.ts";
 import { aboutOf, wordsIn } from "./about.ts";
 import { partShares, partsOf } from "./segments.ts";
 import { mergeFacts, parseInstance, sumClasses, type ClassFact } from "./instance.ts";
-import { computeMetrics, ODD_VALUE, type Bar, type Output } from "./metrics.ts";
+import { computeMetrics, MIXED_SHARES, ODD_VALUE, type Bar, type Output } from "./metrics.ts";
 import { ownSplits } from "./ifrs.ts";
 import { fixScales } from "./scales.ts";
 import { companyName } from "./names.ts";
@@ -93,7 +93,26 @@ export function perShareSlips(t: Table): boolean {
   return mended;
 }
 
-/** A share count filed in thousands one year between years in full, or the other way round. EPS worked out from it is off by as much. */
+/** Cash can't be larger than everything owned (JBS once: $485 billion of $44 billion). The figure further from the periods around it is the wrong one. */
+export function cashSlips(t: Table, around: Table = t): void {
+  const over = (x: Table, i: number) => (x.rows.cashAndInvestments?.[i] ?? 0) > (x.rows.totalAssets?.[i] ?? Infinity) * 1.02, odd = around.ends.map((_, i) => over(around, i));
+  // How many times larger or smaller than the closest sound periods, as a logarithm.
+  const off = (k: string, i: number) => {
+    const v = t.rows[k][i]!, near = around.ends.map((end, j) => ({ n: around.rows[k]?.[j] ?? 0, far: Math.abs(days(end, t.ends[i])), odd: odd[j] })).filter((x) => !x.odd && x.far > 0 && x.n > 0).sort((a, b) => a.far - b.far).slice(0, 2);
+    return near.length ? Math.min(...near.map(({ n }) => Math.abs(Math.log(v / n)))) : 0;
+  };
+  const wrong = t.ends.map((_, i) => (!over(t, i) ? null : off("totalAssets", i) > off("cashAndInvestments", i) ? "assets" : "cash"));
+  wrong.forEach((which, i) => {
+    if (!which) return;
+    // Of the cash, only the part that is too large goes.
+    const parts = ["cash", "shortInvestments"].filter((k) => (t.rows[k]?.[i] ?? 0) > t.rows.totalAssets[i]! * 1.02);
+    // Debts filed on their own can be right (Bank of America 2008); those left over after equity went wrong with the assets.
+    const owed = t.rows.totalLiabilities?.[i] ?? null, equity = t.rows.equity?.[i] ?? null, leftOver = owed !== null && (owed <= 0 || (equity !== null && Math.abs(t.rows.totalAssets[i]! - equity - owed) <= Math.abs(owed) / 1000) || off("totalLiabilities", i) > Math.log(10));
+    for (const k of which === "assets" ? ["totalAssets", ...(leftOver ? ["totalLiabilities"] : [])] : ["cashAndInvestments", "netCash", ...parts]) if (t.rows[k]) t.rows[k][i] = null;
+  });
+}
+
+/** A share count filed in thousands or millions one year between years in full, or the other way round. EPS worked out from it is off by as much. */
 export function thousandfold(t: Table): void {
   for (const k of ["sharesDiluted", "sharesBasic"]) {
     const row = t.rows[k];
@@ -101,15 +120,18 @@ export function thousandfold(t: Table): void {
     const eps = t.rows[k === "sharesDiluted" ? "epsDiluted" : "epsBasic"];
     for (let i = row.length - 1; i >= 0; i--) {
       const s = row[i], n = t.rows.netIncome?.[i], e = eps?.[i], after = row[i + 1] ?? row[i + 2], before = row[i - 1] ?? row[i - 2];
+      const same = (near: Value | undefined, f: number) => !!s && !!near && Math.abs(near / (s * f) - 1) < 0.0005;
       const fits = (near: Value | undefined, f: number) => !!s && !!near && near / (s * f) > 0.75 && near / (s * f) < 1.33;
-      const by = [1000, 1 / 1000].find((f) => fits(after ?? before, f));
+      const by = [1000, 1 / 1000, 1e6, 1e-6].find((f) => fits(after ?? before, f) || (f > 1 && same(before, f)));
       if (!s || !by) continue;
       // Few shares before a listing can be real. A slip shows on both sides, is a thousand to the digit, or doesn't fit the EPS.
       const agrees = !!n && !!e && Math.abs(n / e / s - 1) < 0.3, earlier = row.slice(0, i).findLast((v) => v && Math.max(v / s, s / v) > 1.5);
-      const far = !!earlier && (by > 1 ? earlier / s > 50 : s / earlier > 50), next = eps?.[i + 1], alike = !e || !next || (Math.abs(e / by / next) > 0.05 && Math.abs(e / by / next) < 20), exact = alike && !!after && Math.abs(after / (s * by) - 1) < 0.0005;
+      const far = !!earlier && (by > 1 ? earlier / s > 50 : s / earlier > 50), next = eps?.[i + 1], alike = !e || !next || (Math.abs(e / by / next) > 0.05 && Math.abs(e / by / next) < 20), exact = alike && (same(after, by) || (by > 1 && same(before, by)));
       if (agrees ? !((fits(after, by) && far) || exact) : (!n || !e) && !exact) continue;
       row[i] = s * by;
-      if (agrees) eps![i] = e! / by;
+      // Harley's 2012 quarters have the profit in thousands too: there the EPS as filed is the one like the others.
+      const near = eps?.[i + 1] || eps?.[i - 1], unlike = (v: number) => Math.abs(Math.log(Math.abs(v / near!)));
+      if (agrees && !(near && unlike(e!) < unlike(e! / by))) eps![i] = e! / by;
     }
   }
 }
@@ -189,11 +211,14 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   // The cover counts common shares only, though preferred ones share the profit, or counts some twice.
   const last = annual.rows.netIncome?.length ? annual.rows.netIncome.length - 1 : -1, profit = annual.rows.netIncome?.[last] ?? null, each = annual.rows.epsDiluted?.[last] ?? null;
   if (["PBR", "CIB", "BILI"].includes(c.symbol) && profit && each && profit / each > 0) built.shares = profit / each;
+  cashSlips(ttm, quarterly.ends.length ? quarterly : annual);
+  for (const t of [annual, quarterly]) cashSlips(t);
   // Equity can't be larger than everything owned.
   for (const t of [annual, quarterly, ttm]) if (t.rows.equity && t.rows.totalAssets) t.rows.equity = t.rows.equity.map((v, i) => (v !== null && t.rows.totalAssets[i] !== null && v > t.rows.totalAssets[i]! * 1.02 ? null : v));
   // No company has two trillion shares: those were filed as if in thousands when they weren't.
   const sane = (v: Value): Value => { while (v !== null && v > 2e12) v /= 1000; return v; };
   built.shares = sane(built.shares);
+  let merged = false, issued = false;
   const listed = listedCount(c.symbol);
   if (built.shares === null) { if (listed && (built.adrRatio === undefined || built.adrRatio === 1)) built.shares = listed; }
   else if (listed) {
@@ -201,6 +226,9 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
     const now = settle({ shares: built.shares, ...(abroadShares && { ratio: built.adrRatio }) }, listed, {
       splits: prices.splits, issued: issuedSince(submission?.filings?.recent), cover: cover ? (await import("./foreign.ts")).coverCounts(cover)[0] : undefined, oneClass: cover?.shares.length === 1 && !SPECIAL_VOTES.has(c.symbol), today,
     });
+    // By more than this, sales and equity from before the merger say little about the company its shares now stand for.
+    merged = now.reason === "merger" && now.shares > 1.15 * built.shares;
+    issued = now.reason === "merger" || now.reason === "offering" || now.reason === "listed";
     built.shares = now.shares;
     if (abroadShares) built.adrRatio = now.ratio;
     if (now.reason === "merger" || now.reason === "offering" || now.reason === "listed") (built.notes ??= []).push(`The number of shares is the one the exchange lists today. The company has issued shares since its latest report${now.reason === "listed" ? "" : now.reason === "merger" ? ", usually to pay for a merger or a purchase, so the figures from that report don't include the other business yet" : ""}.`);
@@ -214,6 +242,10 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   for (const t of [annual, quarterly, ttm]) fixSlips(t);
   dropFalseZeros(annual);
   thousandfold(annual);
+  const filed = ["sharesDiluted", "sharesBasic"].map((k) => [k, quarterly.rows[k]?.at(-1)] as const);
+  thousandfold(quarterly);
+  // The 12 months take the latest quarter's count, so a slip there is in both.
+  for (const [k, was] of filed) { const now = quarterly.rows[k]?.at(-1); if (now && was !== now && ttm.rows[k]?.[0] === was) ttm.rows[k] = [now]; }
   const slipped = [annual, quarterly].map((t) => perShareSlips(t))[1];
   perShareSlips(ttm);
   if (slipped && ttm.rows.dividendPerShare) { const four = quarterly.rows.dividendPerShare.slice(-4); ttm.rows.dividendPerShare = [four.length === 4 && four.every((v) => v !== null) ? four.reduce((a, b) => a! + b!, 0) : null]; }
@@ -248,11 +280,19 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   };
   // Until its first yearly report, a new company has only its quarters.
   if (!bare && annual.ends.length === 1 && ["revenue", "netIncome", "operatingCashFlow"].every((k) => (annual.rows[k]?.[0] ?? null) === null) && quarterly.ends.length) company.young = true;
-  const out = computeMetrics({ annual, quarterly, ttm, shares: built.shares, sector, isBank: bank, usdRate: abroad ? built.usdRate : 1, adrRatio: built.adrRatio, rebased: built.rebased, grew: built.grew, ...prices, market, today });
+  const out = computeMetrics({ annual, quarterly, ttm, shares: built.shares, sector, isBank: bank, usdRate: abroad ? built.usdRate : 1, adrRatio: built.adrRatio, rebased: built.rebased, grew: built.grew, merged, issued, ...prices, market, today });
   // Many ordinary companies file interest earned less interest paid under the name a bank uses for its main income.
   if (sector !== "Financials" && sector !== "Real Estate") for (const t of [annual, quarterly, ttm]) { delete t.rows.netInterestIncome; delete t.rows.nonInterestIncome; }
   // The stock page and the screener must agree on debt and profit, also where they had to be worked out.
   for (const [k, value] of Object.entries(out.worked ?? {})) if (value !== null) (ttm.rows[k] ??= [null])[0] ??= value;
+  // U-Haul's latest quarter labels a third of its debt. Where the screener takes the whole from an earlier report, so does the page.
+  const owes = out.worked?.totalDebt ?? null, holds = ttm.rows.cashAndInvestments?.[0] ?? null;
+  if (owes !== null && !bank) {
+    if (ttm.rows.totalDebt[0] !== owes) { ttm.rows.totalDebt = [owes]; if (ttm.rows.longDebt) ttm.rows.longDebt = [null]; }
+    if (holds !== null) ttm.rows.netCash = [holds - owes];
+  }
+  if (merged) company.merged = true;
+  if (out.notes.includes(MIXED_SHARES)) company.mixedShares = true;
   company.parts = partsOf(c.cik, annual, company.currency ?? "USD");
   Object.assign(out.values, partShares(company.parts));
   company.about = aboutOf(c.cik, c.name, c.symbol, out.values.revenue ?? null);

@@ -23,3 +23,9 @@ export const percent = (v: Value | undefined, digits = 2, plus = false) => {
 export const portion = (v: Value | undefined) => (v != null && v > 0 && v < 0.0005 ? "<0.1%" : percent(v, 1));
 export const date = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 export const growth = (now: Value | undefined, before: Value | undefined): Value => (now == null || before == null || before <= 0 ? null : now / before - 1);
+const timeIn = (timeZone?: string) => (time: number) => new Date(time).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone });
+/** When a price is from. The last close belongs to a day in New York, which may already be the next one here. */
+export function priceTime(time: number, stale: boolean, zone?: string): string {
+  const there = timeIn("America/New_York")(time), here = timeIn(zone)(time);
+  return !stale || there === here ? here : `${there} in New York (${here.replace(/^.*, /, "")} your time)`;
+}

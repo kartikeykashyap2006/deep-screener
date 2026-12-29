@@ -21,6 +21,9 @@ export const LIMITS = {
   jumps: 0.01,
   /** Share of prices that may be exactly the same on a new day. On a normal day it is about 8%. */
   samePrices: 0.25,
+  /** Share of companies whose own figures may disagree: 12 months that aren't the four quarters, cash above all assets, debt that differs
+   *  between page and screener. Restated years and odd reports always leave some, so only a fault in the build gets this far. */
+  ttmApart: 0.1, cashOver: 0.03, debtApart: 0.03,
   /** The host takes 20,000 files of 25 MiB each. `appFiles` leaves room for the pages themselves. */
   files: 19_500, appFiles: 100, fileBytes: 24e6, summaryBytes: 1e6,
 };
@@ -116,7 +119,8 @@ export function check({ site = "data/site", last = "data/raw/last-good.json", no
 
   // 4. Every page's own file.
   const badCompanies: string[] = [], badEtfs: string[] = [], badInvestors: string[] = [];
-  for (const { symbol } of index) {
+  const ttmApart: string[] = [], cashOver: string[] = [], debtApart: string[] = [];
+  for (const [at, { symbol }] of index.entries()) {
     const c = read<Company>(`companies/${symbol}.json`, badCompanies);
     if (!c) continue;
     const tables = [c.annual, c.quarterly, c.ttm];
@@ -125,6 +129,19 @@ export function check({ site = "data/site", last = "data/raw/last-good.json", no
     // `bare` marks the companies that really have no figures yet, such as a new listing.
     else if (!c.bare && !(c.annual.labels.length && Object.keys(c.annual.rows).length)) badCompanies.push(`${symbol} (no yearly figures)`);
     else if (tables.some((t) => t.ends.length !== t.labels.length || Object.values(t.rows).some((r) => r.length !== t.labels.length))) badCompanies.push(`${symbol} (uneven statements)`);
+    else {
+      const { quarterly: q, ttm: t } = c, span = (Date.parse(q.ends.at(-1)!) - Date.parse(q.ends.at(-4)!)) / DAY, debt = screener.values.totalDebt?.[at], own = t.rows.totalDebt?.[0], rate = c.currency ? c.usdRate : 1;
+      if (q.ends.at(-1) === t.ends[0] && span > 252 && span < 294 && ["revenue", "depreciation"].some((k) => {
+        const four = q.rows[k]?.slice(-4) ?? [], sum = four.reduce<number>((a, b) => a + (b ?? 0), 0), year = t.rows[k]?.[0];
+        return four.length === 4 && !four.includes(null) && year != null && Math.abs(sum - year) > 0.05 * Math.max(Math.abs(sum), Math.abs(year));
+      })) ttmApart.push(symbol);
+      if (tables.some((x) => x.rows.cashAndInvestments?.some((v, i) => (v ?? 0) > (x.rows.totalAssets?.[i] ?? Infinity) * 1.02))) cashOver.push(symbol);
+      if (debt != null && own != null && rate && Math.abs(debt - own * rate) > 0.01 * Math.max(debt, own * rate)) debtApart.push(symbol);
+    }
+  }
+  for (const [list, most, what] of [[ttmApart, max.ttmApart, "12-month figures that aren't the sum of their four quarters"], [cashOver, max.cashOver, "more cash than assets"], [debtApart, max.debtApart, "another debt on their page than in the screener"]] as const) {
+    facts.push(`${n(list.length)} companies have ${what}`);
+    if (list.length > most * total) problems.push(`${n(list.length)} companies have ${what} (${pct(list.length / total)}; at most ${pct(most)} is allowed): ${some(list)}`);
   }
   let priced = 0;
   for (const e of etfs) {

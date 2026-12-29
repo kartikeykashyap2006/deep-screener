@@ -8,9 +8,9 @@ import { useParam } from "../stock/shared.tsx";
 import { Segments } from "../ui.tsx";
 import { useWidth } from "../useWidth.ts";
 import { mine } from "../who.ts";
-import { alignTo, bundle, commonStart, dateLabel, rebase, rsi, sma } from "./math.ts";
+import { alignTo, bundle, byClose, commonStart, dateLabel, rebase, rsi, sma } from "./math.ts";
 import { Plot, type Line, type Panel } from "./Plot.tsx";
-import { useCharts, useSlots } from "./useCharts.ts";
+import { chartUrl, useCharts, useFitted, useSlots } from "./useCharts.ts";
 
 const KEY = mine("deep-screener-chart"), SPY = "SPY", MOST = 3;
 type Options = { candles: boolean; volume: boolean; a50: boolean; a200: boolean; rsi: boolean; dividends: boolean; log: boolean };
@@ -26,7 +26,6 @@ const PLAN: Record<Range, { bars: Ask; past: Ask }> = {
   "5Y": { bars: ["1wk", "5Y"], past: ["1wk", "MAX"] }, MAX: { bars: ["1mo", "MAX"], past: ["1wk", "MAX"] },
 };
 const candlesUrl = (symbol: string, [interval, range]: Ask) => `/api/candles/${symbol}?interval=${interval}&range=${range}`;
-const chartUrl = (symbol: string, range: Range, minute: number) => `/api/chart/${symbol}?range=${range}${range === "1D" ? `&n=${minute}` : ""}`;
 const EMPTY: never[] = [];
 
 export function StockChart({ symbol, name }: { symbol: string; name?: string }) {
@@ -38,17 +37,18 @@ export function StockChart({ symbol, name }: { symbol: string; name?: string }) 
   useEffect(() => { const t = setInterval(() => { if (!document.hidden) setMinute((n) => n + 1); }, 60_000); return () => clearInterval(t); }, []);
 
   const versus = others.length > 0, candle = options.candles && !versus, wantBars = candle || options.volume;
-  const plan = PLAN[range], indicators = (options.a50 || options.a200) && !versus || options.rsi && range !== "1D" && range !== "5D";
-  const main = useJson<Chart>(chartUrl(symbol, range, minute));
-  const bars = useJson<Candles>(wantBars ? candlesUrl(symbol, plan.bars) + (range === "1D" ? `&n=${minute}` : "") : null);
-  const past = useJson<Candles>(indicators ? candlesUrl(symbol, plan.past) : null);
+  const long = range === "5Y" || range === "MAX", all = useMemo(() => [symbol, ...others], [symbol, others]), fit = useFitted(long ? all : EMPTY, range), ready = !long || fit.settled;
+  const plan = fit.step === "1d" ? { bars: ["1d", "5Y"] as Ask, past: ["1d", "5Y"] as Ask } : fit.step === "1wk" ? PLAN["5Y"] : PLAN[range], indicators = (options.a50 || options.a200) && !versus || options.rsi && range !== "1D" && range !== "5D";
+  const main = useJson<Chart>(ready ? chartUrl(symbol, range, fit.step) + (range === "1D" ? `&n=${minute}` : "") : null);
+  const bars = useJson<Candles>(wantBars && ready ? candlesUrl(symbol, plan.bars) + (range === "1D" ? `&n=${minute}` : "") : null);
+  const past = useJson<Candles>(indicators && ready ? candlesUrl(symbol, plan.past) : null);
   // The daily ranges don't list dividends, so those come from the one-year chart.
   const paid = useJson<Chart>(options.dividends && !versus ? `/api/chart/${symbol}?range=${range === "5Y" || range === "MAX" ? range : "1Y"}` : null).data?.dividends;
-  const rivals = useCharts(others, range, minute), slots = useSlots(others);
+  const near = useCharts(long ? EMPTY : others, range, minute), rivals = long ? fit : near, slots = useSlots(others);
 
   const chart = main.data, shown = chart?.range ?? range, log = options.log && (shown === "5Y" || shown === "MAX");
   // The one-day bars keep showing while their next minute loads.
-  const barsReady = wantBars && shown === range && !bars.error && bars.data?.symbol === symbol && bars.data.t.length > 1 && (!bars.loading || bars.data.interval === "5m" && range === "1D");
+  const barsReady = wantBars && shown === range && !bars.error && bars.data?.symbol === symbol && bars.data.interval === plan.bars[0] && bars.data.t.length > 1 && (!bars.loading || bars.data.interval === "5m" && range === "1D");
 
   const view = useMemo(() => {
     if (!chart || chart.points.length < 2) return null;
@@ -56,17 +56,17 @@ export function StockChart({ symbol, name }: { symbol: string; name?: string }) 
     if (barsReady) {
       // Candles thinner than about 4 pixels can't be read, so neighbours are joined.
       if (candle) joined = Math.max(1, Math.ceil((bars.data!.t.length * 4) / Math.max(200, width - 60)));
-      shapes = bundle(bars.data!, joined);
+      shapes = bundle(byClose(bars.data!), joined);
       t = shapes.t; close = shapes.c;
     }
     const volume: Value[] | null = shapes && options.volume ? shapes.v.map((v) => v || null) : null, start = chart.previousClose ?? chart.points[0][1];
-    const ready = others.flatMap((s) => { const d = rivals.charts[s]; return d && d.range === chart.range && d.points.length > 1 ? [{ s, points: d.points }] : []; });
-    if (versus && ready.length) {
-      const all = [close, ...ready.map((d) => alignTo(t, d.points.map((p) => p[0]), d.points.map((p) => p[1])))];
+    const beside = others.flatMap((s) => { const d = rivals.charts[s]; return d && d.range === chart.range && d.points.length > 1 ? [{ s, points: d.points }] : []; });
+    if (versus && beside.length) {
+      const all = [close, ...beside.map((d) => alignTo(t, d.points.map((p) => p[0]), d.points.map((p) => p[1])))];
       const from = commonStart(all);
       if (from >= 0 && from < t.length - 1) {
         const cut = all.map((v) => v.slice(from));
-        const lines: Line[] = cut.map((v, i) => ({ id: i ? ready[i - 1].s : symbol, name: i ? ready[i - 1].s : symbol, values: rebase(v), color: i ? `ch-${slots[ready[i - 1].s] + 1}` : "ch-main" }));
+        const lines: Line[] = cut.map((v, i) => ({ id: i ? beside[i - 1].s : symbol, name: i ? beside[i - 1].s : symbol, values: rebase(v), color: i ? `ch-${slots[beside[i - 1].s] + 1}` : "ch-main" }));
         return { t: t.slice(from), points: t.slice(from).map((x, i): [number, number] => [x, cut[0][i]!]), lines, prices: cut, late: from > 0, joined: 1, volume: volume?.slice(from) ?? null, start: cut[0][0]!, versus: true as const };
       }
     }
@@ -76,7 +76,7 @@ export function StockChart({ symbol, name }: { symbol: string; name?: string }) 
   const drawn = useMemo(() => {
     if (!view) return null;
     const lines: Line[] = view.candles ? [] : [...view.lines], panels: Panel[] = [], notes: { name: string; values: Value[] }[] = [];
-    const source = past.data?.symbol === symbol && !past.loading ? past.data : null;
+    const source = past.data?.symbol === symbol && past.data.interval === plan.past[0] && !past.loading ? byClose(past.data) : null;
     if (source && !view.versus) for (const [on, days, color] of [[options.a50, 50, "ch-2"], [options.a200, 200, "ch-3"]] as const) {
       if (!on) continue;
       const values = alignTo(view.t, source.t, sma(source.c, source.interval === "1wk" ? days / 5 : days)), title = source.interval === "1wk" ? `${days / 5}-week average` : `${days}-day average`;
@@ -84,9 +84,9 @@ export function StockChart({ symbol, name }: { symbol: string; name?: string }) 
     }
     if (view.volume) panels.push({ id: "volume", title: `Volume${view.versus ? `, ${symbol}` : ""}`, values: view.volume, kind: "bars", format: (v) => short(v, "", 1) });
     if (options.rsi && source && range !== "1D" && range !== "5D") panels.push({ id: "rsi", title: `RSI (14 ${source.interval === "1wk" ? "weeks" : "days"})${view.versus ? `, ${symbol}` : ""}`, values: alignTo(view.t, source.t, rsi(source.c)), kind: "line", format: (v) => fixed(v, 0), bounds: [0, 100], guides: [30, 70] });
-    const marks = paid && options.dividends && !view.versus ? paid.filter(([t]) => t >= view.t[0]).map(([t, amount]) => { const next = view.t.findIndex((x) => x > t); return { at: next < 0 ? view.t.length - 1 : Math.max(0, next - 1), text: "D", amount }; }) : EMPTY as { at: number; text: string; amount: number }[];
+    const marks = paid && options.dividends && !view.versus ? paid.filter(([t]) => t >= view.t[0]).map(([t, amount]) => { const at = view.t.findIndex((x) => x >= t); return { at: at < 0 ? view.t.length - 1 : at, text: "D", amount }; }) : EMPTY as { at: number; text: string; amount: number }[];
     return { lines, panels, notes, marks };
-  }, [view, past.data, past.loading, options, paid, symbol, range]);
+  }, [view, past.data, past.loading, plan.past[0], options, paid, symbol, range]);
 
   const days = view ? (view.t.at(-1)! - view.t[0]) / 86400 : Infinity, label = useMemo(() => dateLabel(shown, days), [shown, days]);
   const axis = useMemo(() => (i: number) => (view ? label(view.t[i]) : ""), [view, label]);

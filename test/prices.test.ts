@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mendSplits } from "../pipeline/prices.ts";
+import { mendSplits } from "../shared/splits.ts";
 
 const bar = (date: string, close: number, volume: number) => ({ date, close, high: close, low: close, volume });
 const day = (n: number) => new Date(Date.UTC(2026, 5, 20 + n)).toISOString().slice(0, 10);
@@ -24,4 +24,10 @@ test("a price that really exploded or collapsed stays as it is", () => {
 test("prices that were already restated are left alone", () => {
   const list = days([5, 10_000], [5.2, 10_000]);
   assert.deepEqual(mendSplits(list, null, [{ date: day(20), ratio: 1 / 25 }]).daily, list);
+});
+test("with several splits on record, the one of that day counts", () => {
+  const splits = [{ date: "2023-09-29", ratio: 1 / 12 }, { date: day(20), ratio: 1 / 10 }];
+  assert.equal(Math.round(mendSplits(days([0.32, 250_000], [3.15, 25_000]), null, splits).daily[0].close * 100), 320);
+  // It fell by 40% on the day of its split.
+  assert.equal(Math.round(mendSplits(days([0.208, 250_000], [2.49, 25_000]), null, [{ date: "2017-11-21", ratio: 1 / 10 }, { date: day(20), ratio: 1 / 20 }]).daily[0].close * 100), 416);
 });

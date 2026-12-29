@@ -8,6 +8,10 @@ export type Input = {
   annual: Table; quarterly: Table; ttm: Table; shares: Value; sector: string; isBank?: boolean; rebased?: number;
   /** Growth of the last 12 months over the 12 before, for companies without quarters. */
   grew?: Record<string, number>;
+  /** A merger since the latest report moved the share count, so its sales, profit and equity belong to fewer shares. */
+  merged?: boolean;
+  /** Shares were issued since the latest report: today's count is higher for a reason. */
+  issued?: boolean;
   /** Dollars for one unit of the statements' currency. Null when the rate isn't known. */
   usdRate?: Value;
   /** Ordinary shares behind one US-listed share. Null when unknown, which blanks every price ratio. */
@@ -119,10 +123,13 @@ export function priceNear(bars: Bar[], date: string): Value {
 }
 
 /** Drops one-off specials: payments well above both neighbours, or squeezed in between two normal
- *  ones. Larger payments that come back in the same month nearly every year are regular. */
-export function regularDividends(all: Dividend[]): Dividend[] {
+ *  ones. Larger payments that come back in the same month nearly every year are regular. The first few
+ *  payments of a company say little, so only what is plainly no start of a habit goes: several times the
+ *  others, or alone and over a tenth of the share price, when that is given (Supernus: $8.13 on $34). */
+export function regularDividends(all: Dividend[], price?: Value): Dividend[] {
   const paid = all.filter((d) => d.amount > 0).sort((a, b) => a.date.localeCompare(b.date));
-  if (paid.length < 4) return paid;
+  if (paid.length === 1) return known(price) && paid[0].amount > 0.1 * price ? [] : paid;
+  if (paid.length < 4) return paid.filter((d) => d.amount <= 4 * Math.max(...paid.filter((o) => o !== d).map((o) => o.amount)));
   const usualGap = median(paid.slice(1).map((d, i) => days(paid[i].date, d.date)));
   const special = paid.map((d, i) => {
     const a = paid[i - 1], b = paid[i + 1];
@@ -183,6 +190,7 @@ export function agreeOnShares(candidates: Value[]): Value {
 }
 
 // Preferred dividends can move EPS a lot, even below zero. A factor of 20 can only be a unit slip.
+export const MIXED_SHARES = "past share counts leave out a class";
 export const ODD_VALUE = "market value does not fit the accounts";
 const mismatch = (eps: number, own: number) => Math.abs(eps) > 0.02 && Math.abs(own) > 0.02 && (eps / own > 20 || (eps / own > 0 && eps / own < 0.05) || eps / own < -3);
 const MONEY = new Set(["revenue", "netIncome", "freeCashFlow"]);
@@ -345,17 +353,23 @@ export function computeMetrics(x: Input): Output {
   // Vornado earned $9 million, but its preferred holders are paid first: a filed loss per share stands.
   if (known(epsNow) && known(implied) && !(epsNow < 0 && implied > 0) && (mismatch(epsNow, implied) || epsNow / implied > 6 || (epsNow > 0.02 && implied < -0.02))) { notes.push("EPS does not match profit"); epsNow = implied; }
   epsNow ??= implied;
+  // Worked out from the profit before a merger and the shares after it, it would be too small.
+  const mixed = x.merged && epsNow === implied;
   const epsUsd = perListed(epsNow);
   v.pe = (known(profitNow) && profitNow < 0) || notes.includes(ODD_VALUE) ? null : divide(price, epsUsd);
   // Five years of profit for one share's price, or ten thousand years' worth: the inputs don't belong together.
-  if (known(v.pe) && v.pe > 0 && (v.pe < 0.2 || v.pe > 1e4)) v.pe = null;
+  const unfit = mixed || notes.includes(ODD_VALUE) || (known(v.pe) && v.pe > 0 && (v.pe < 0.2 || v.pe > 1e4));
+  if (unfit) v.pe = null;
   // Ratios this large only say that sales or equity are next to nothing, or filed in the wrong unit.
   const upTo = (n: Value, max: number): Value => (known(n) && n <= max ? n : null);
   v.ps = upTo(divide(cap, v.revenue), 5000); v.pb = upTo(divide(cap, v.equity), 1000); v.pfcf = divide(cap, v.freeCashFlow);
   v.evEbitda = known(ev) && ev > 0 ? divide(ev, v.ebitda) : null; v.evSales = known(ev) && ev > 0 ? divide(ev, v.revenue) : null;
-  v.earningsYield = known(epsUsd) && known(price) && price > 0 ? epsUsd / price : divide(v.netIncome, cap); v.fcfYield = divide(v.freeCashFlow, cap);
+  v.earningsYield = unfit ? null : known(epsUsd) && known(price) && price > 0 ? epsUsd / price : divide(v.netIncome, cap); v.fcfYield = divide(v.freeCashFlow, cap);
   const usual = (list: Value[], now: Value): Value => { const past = list.slice(0, 10).filter(known); return known(now) && past.length >= 6 ? now / median(past) - 1 : null; };
   v.peVs10y = usual(peYears, v.pe); v.psVs10y = usual(psYears, v.ps);
+  // Clearway's past counts are its class A shares only, today's market cap has all classes: the two can't be compared.
+  const counted = t("sharesDiluted") ?? (x.quarterly.rows.sharesDiluted ?? []).findLast(known) ?? shares.find(known) ?? null, wider = !x.issued && known(x.shares) && known(counted) && counted > 0 ? x.shares / counted : 1;
+  if (v.psVs10y !== null && (wider > 1.25 || wider < 0.8)) { v.psVs10y = null; notes.push(MIXED_SHARES); }
   const tenEps = eps.slice(0, 10);
   v.pe10 = tenEps.length === 10 && tenEps.every(known) ? divide(price, perListed(mean(tenEps as number[]))) : null;
 
@@ -374,6 +388,9 @@ export function computeMetrics(x: Input): Output {
   // ---- Profitability
   v.grossMargin = divide(t("grossProfit"), t("revenue")); v.operatingMargin = marginOf(t);
   v.netMargin = divide(profitNow, t("revenue")); v.fcfMargin = divide(t("freeCashFlow"), t("revenue")); v.rndToRevenue = divide(t("rnd"), t("revenue"));
+  // Honeywell's sales were restated without the business it split off, its profit and cash flow still include it.
+  const four = q("revenue").slice(-4), sold = t("revenue");
+  if (x.rebased !== undefined && known(sold) && sold > 0 && four.length === 4 && four.every(known) && Math.abs(four.reduce<number>((a, b) => a + b!, 0) / sold - 1) > 0.05) v.netMargin = v.fcfMargin = null;
   v.roe = overAverage(profitNow, t("equity"), yearAgo("equity")); v.roa = overAverage(profitNow, t("totalAssets"), yearAgo("totalAssets"));
   const own = t("equity"), investedNow = known(own) && known(debt) && known(cash) ? own + debt - cash : null;
   v.roic = x.isBank ? null : overAverage(afterTax(t), investedNow, invested(yearAgo));
@@ -409,7 +426,7 @@ export function computeMetrics(x: Input): Output {
   // ---- Dividends
   let paidByYear: number[] | null = null, regular: Dividend[] = [];
   if (x.dividends && x.monthly?.length) {
-    regular = regularDividends(x.dividends);
+    regular = regularDividends(x.dividends, price);
     const lastYear = regular.filter((d) => d.date > monthsBefore(x.today, 12) && d.date <= x.today).reduce((s, d) => s + d.amount, 0);
     const active = lastYear > 0;
     v.dividendPerShare = active ? lastYear : null;
@@ -461,6 +478,8 @@ export function computeMetrics(x: Input): Output {
     while (series[k].length && series[k].at(-1) === null) series[k].pop();
   }
   v.ebit = usd(ebitNow); // for the joint rank only
+  // Kimberly-Clark has the shares it paid for Kenvue with, but not yet a report with Kenvue's sales in it.
+  if (x.merged) for (const k of ["ps", "pb", "pfcf", "evEbitda", "evSales", "fcfYield", "buybackYield", "psVs10y", "altmanZ", "ebit"]) v[k] = null;
   // More than 30% of the share price paid out in a year is a company handing back its money, not a yield.
   // More than the whole price dates from before a merger of shares that the price site didn't restate.
   if (known(v.dividendYield) && v.dividendYield > 1) v.dividendPerShare = v.payoutRatio = null;

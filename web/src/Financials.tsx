@@ -3,7 +3,7 @@ import type { Company, Table, Value } from "../../shared/types.ts";
 import { Bars } from "./Bars.tsx";
 import { date, fixed, growth, NONE, percent, short } from "./format.ts";
 import { LINES, ttmGrowth, withRatios, type Kind, type Line, type PriceAt, type Statement } from "./lines.ts";
-import { cellOf, today as figuresNow, yearsBefore } from "./stock/calc.ts";
+import { cellOf, closeNear, today as figuresNow, yearsBefore } from "./stock/calc.ts";
 import { ForeignNote, useBasics, useParam } from "./stock/shared.tsx";
 import { downloadCsv, Failed, Segments } from "./ui.tsx";
 
@@ -51,11 +51,7 @@ const none: PriceAt = () => null;
 
 function Ratios({ company, price }: { company: Company; price?: number }) {
   const { c, chart, estimated, error, retry } = useBasics(company);
-  // Price at the end of the month a period closed in.
-  const priceAt = useMemo<PriceAt>(() => {
-    const months = new Map((chart?.points ?? []).map(([t, p]) => [new Date(t * 1000 + 12 * 3600e3).toISOString().slice(0, 7), p]));
-    return (iso) => months.get(iso.slice(0, 7)) ?? null;
-  }, [chart]);
+  const priceAt = useMemo<PriceAt>(() => closeNear(chart?.points ?? []), [chart]);
   return <>
     <ForeignNote company={company} />
     {error && <Failed error={`Past prices didn't load, so price ratios are blank for earlier years. ${error}`} retry={retry} />}

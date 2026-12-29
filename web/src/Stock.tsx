@@ -3,7 +3,7 @@ import type { Company, IndexEntry } from "../../shared/types.ts";
 import { Link, replace } from "./nav.tsx";
 import { useJson, useQuote } from "./data.ts";
 import { Financials } from "./Financials.tsx";
-import { fixed, percent } from "./format.ts";
+import { fixed, percent, priceTime } from "./format.ts";
 import type { Statement } from "./lines.ts";
 import { Overview } from "./Overview.tsx";
 import { screenUrl } from "./screens.ts";
@@ -83,7 +83,7 @@ export function Stock({ symbol: asked, tab: named = "", companies }: { symbol: s
           <span className={change >= 0 ? "up" : "down"}>{change >= 0 ? "▲" : "▼"} {fixed(Math.abs(change))} ({percent(Math.abs(change) / quote.previousClose)})</span>
         )}
         <span className="dim when">
-          {quote ? `${stale ? "At last close" : "Live"} · ${new Date(quote.time).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} · ${quote.source}` : quoteError}
+          {quote ? `${stale ? "At last close" : "Live"} · ${priceTime(quote.time, !!stale)} · ${quote.source}` : quoteError}
         </span>
       </div>
       <Tabs symbol={company.symbol} current={tab} bare={company.bare} />

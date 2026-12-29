@@ -49,7 +49,7 @@ export const METRICS: Metric[] = [
   m("Valuation", "psVs10y", "P/S vs its 10-year median", "P/S vs 10y", "percent", "How far today's price-to-sales is above or below the company's own typical level.", "low", [["Below its usual level", null, 0], ["20% or more below", null, -0.2]]),
   m("Valuation", "magicRank", "Price and quality rank", "Rank", "count", "Ranks companies over $1B on two things together: operating profit against enterprise value, and return on invested capital. 1 is the top. Known as the magic formula. Leaves out financial companies and utilities.", "low", [["Top 50", null, 50], ["Top 100", null, 100], ["Top 200", null, 200]]),
 
-  m("Growth", "revenueGrowth", "Revenue growth (TTM)", "Rev. growth", "percent", "Last 12 months of sales against the 12 months before.", "high", over(0, 0.05, 0.1, 0.2, 0.4)),
+  m("Growth", "revenueGrowth", "Revenue growth (TTM)", "Rev. growth", "percent", "Last 12 months of sales against the 12 months before. After a company splits off a part, this year so far against the same months a year earlier.", "high", over(0, 0.05, 0.1, 0.2, 0.4)),
   m("Growth", "revenueGrowthQ", "Revenue growth (latest quarter)", "Rev. growth Q", "percent", "Latest quarter's sales against the same quarter a year earlier.", "high", over(0, 0.1, 0.2)),
   m("Growth", "revenueCagr3", "Revenue growth a year, 3 years", "Rev. 3y", "percent", "Average yearly sales growth over three years.", "high", over(0.05, 0.1, 0.2)),
   m("Growth", "revenueCagr5", "Revenue growth a year, 5 years", "Rev. 5y", "percent", "Average yearly sales growth over five years.", "high", over(0.05, 0.1, 0.2)),
@@ -71,7 +71,7 @@ export const METRICS: Metric[] = [
   m("Profitability", "fcfMargin", "Free cash flow margin", "FCF margin", "percent", "Free cash flow as a share of sales.", "high", over(0, 0.1, 0.2)),
   m("Profitability", "roe", "Return on equity", "ROE", "percent", "Yearly profit as a share of what shareholders have in the business.", "high", over(0.1, 0.15, 0.2, 0.3)),
   m("Profitability", "roa", "Return on assets", "ROA", "percent", "Yearly profit as a share of everything the company owns.", "high", over(0.05, 0.1)),
-  m("Profitability", "roic", "Return on invested capital", "ROIC", "percent", "Yearly operating profit after tax, as a share of the debt and equity put into the business.", "high", over(0.08, 0.12, 0.2)),
+  m("Profitability", "roic", "Return on invested capital", "ROIC", "percent", "Yearly operating profit after tax, as a share of the debt and equity put into the business, less its cash.", "high", over(0.08, 0.12, 0.2)),
   m("Profitability", "roeAvg10", "Average ROE, 10 years", "ROE 10y avg", "percent", "Average return on equity over the last ten years.", "high", over(0.1, 0.15, 0.2)),
   m("Profitability", "roicAvg10", "Average ROIC, 10 years", "ROIC 10y avg", "percent", "Average return on invested capital over the last ten years.", "high", over(0.08, 0.12, 0.2)),
   m("Profitability", "operatingMarginAvg10", "Average operating margin, 10 years", "Op. m. 10y avg", "percent", "Average operating margin over the last ten years.", "high", over(0.1, 0.2)),

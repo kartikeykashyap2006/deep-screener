@@ -30,7 +30,7 @@ function Table({ symbol }: { symbol: string }) {
     setSaving("Getting every price…");
     try {
       const d = await getJson<Candles>(path("MAX"));
-      downloadCsv(`${symbol}-${KINDS.find(([k]) => k === kind)![1].toLowerCase()}-prices.csv`, [["Date", "Open", "High", "Low", "Close", "Volume"], ...d.t.map((t, i) => [iso(t), ...[d.o[i], d.h[i], d.l[i], d.c[i]].map((v) => Number(v.toFixed(4))), d.v[i]])]);
+      downloadCsv(`${symbol}-${KINDS.find(([k]) => k === kind)![1].toLowerCase()}-prices.csv`, [["Date", "Open", "High", "Low", "Close", "Volume"], ...d.t.map((t, i) => [iso(d.e ? d.e[i] - 6 * 3600 : t), ...[d.o[i], d.h[i], d.l[i], d.c[i]].map((v) => Number(v.toFixed(4))), d.v[i]])]);
       setSaving(undefined);
     } catch (e) { setSaving((e as Error).message); }
   };
