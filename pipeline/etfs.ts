@@ -3,6 +3,7 @@
 // so it can be stopped and started again.
 //   node --env-file=.env pipeline/etfs.ts           download what is missing, then build
 //   node --env-file=.env pipeline/etfs.ts --build   only rebuild data/site/etfs* from the cache
+import { pricesFinal } from "../shared/days.ts";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync, inflateRawSync } from "node:zlib";
 import { buildEtfs } from "./etf-build.ts";
@@ -139,7 +140,8 @@ async function trustAssets(r: Listed) {
 
 async function prices(r: Listed) {
   const file = `${RAW}/prices/${r.symbol}.json.gz`;
-  if (fresh(file, MAX_AGE)) return;
+  // Not when the market has closed since.
+  if (fresh(file, Math.min(MAX_AGE, Date.now() - pricesFinal(Date.now())))) return;
   const now = Math.floor(Date.now() / 1000);
   // Weekly rather than monthly: a one-year return then starts within days of a year ago, not weeks.
   const body = await get(`https://query1.finance.yahoo.com/v8/finance/chart/${r.symbol}?interval=1wk&period1=${now - Math.round(5.1 * 31557600)}&period2=${now}&events=div%7Csplit%7CcapitalGains`);

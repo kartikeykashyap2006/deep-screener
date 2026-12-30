@@ -1,7 +1,9 @@
 // Downloads raw SEC filings data and split and price history for every company on the main US exchanges.
-// Files are cached in data/raw; anything newer than MAX_AGE_HOURS is reused. With CHANGED_ONLY=1 a company's reports are
+// Files are cached in data/raw; anything newer than MAX_AGE_HOURS is reused, but daily
+// prices only until the market has closed again. With CHANGED_ONLY=1 a company's reports are
 // only downloaded again when it has filed something since. When a file can't be refreshed, the saved copy stays in use.
 import { filedLately, stillGood } from "./changed.ts";
+import { pricesFinal } from "../shared/days.ts";
 import { olderWeeks } from "../shared/older.ts";
 import { existsSync, mkdirSync, statSync, readFileSync, writeFileSync, renameSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -23,6 +25,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const yahoo = yahooAt(3);
 /** Saved copies in use because a newer one couldn't be had. */
 let kept = 0;
+/** Whether prices saved at this moment include the latest close. */
+const closed = pricesFinal(Date.now()), upToDate = (at: number) => at >= closed && Date.now() - at < MAX_AGE;
 
 /** The saved copy, or undefined when there is none or it is damaged. */
 function saved(file: string) {
@@ -178,7 +182,7 @@ await Promise.all([
         try {
           const latest = folder === "monthly" ? split(saved(`${RAW}/daily/${symbol}.json.gz`)) * 1000 : 0;
           const fresh = (at: number) => at > latest + 864e5 && (week ? week(at) : Date.now() - at < MAX_AGE);
-          const get = (to: string, q: string) => getJson(`${RAW}/${to}/${symbol}.json.gz`, `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?${q}`, yahoo.ask, to === "daily" ? undefined : fresh);
+          const get = (to: string, q: string) => getJson(`${RAW}/${to}/${symbol}.json.gz`, `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?${q}`, yahoo.ask, to === "daily" ? upToDate : fresh);
           const r = (await get(folder, query))?.chart?.result?.[0], older = folder === "monthly" && r ? olderWeeks(r) : null;
           if (older) await get("older", older);
         } catch (e) { if (!yahoo.off) failed.push(`${symbol} ${folder}: ${(e as Error).message}`); }

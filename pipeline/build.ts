@@ -8,7 +8,7 @@ import type { IndexEntry, InsiderBuy, InsiderBuying, ScreenerData, Value } from 
 import { buildCompany, RAW, Skip, type Listed } from "./company.ts";
 import { magicRanks } from "./metrics.ts";
 import { readInvestors } from "./owners.ts";
-import { readPrices } from "./prices.ts";
+import { lastClose, readGz, readPrices } from "./prices.ts";
 import { mainTicker } from "./tickers.ts";
 
 const OUT = "data/site", NEXT: string = workerData?.next ?? `data/next-${process.pid}`, OLD = `data/old-${process.pid}`, THREADS = Number(process.env.THREADS || 3);
@@ -46,7 +46,7 @@ async function run(list: Listed[], today: string, send: (m: Message) => void) {
 
 async function main() {
   const started = Date.now(), { list, noShare } = universe(), spy = readPrices(RAW, "SPY");
-  const today = spy.daily?.at(-1)?.date ?? new Date().toISOString().slice(0, 10);
+  const file = `${RAW}/daily/SPY.json.gz`, today = (existsSync(file) ? lastClose(readGz(file)) : null) ?? new Date().toISOString().slice(0, 10);
   const only = process.argv[2]?.split(",");
   if (only) {
     for (const c of list.filter((x) => only.includes(x.symbol))) {

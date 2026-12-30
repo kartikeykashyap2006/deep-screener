@@ -47,6 +47,17 @@ export function daysMissed(from: string, to: string): number {
   return n;
 }
 
+const HOUR = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" });
+/** When the newest closing prices were final, in milliseconds: half an hour after New York closed on its last trading day. */
+export function pricesFinal(now: number): number {
+  for (let day = Math.floor(now / DAY) * DAY, i = 0; i < 12; day -= DAY, i++) {
+    // Four in the afternoon in New York is 21:00 UTC in winter and 20:00 in summer.
+    const four = day + (Number(HOUR.format(day + 21 * 3600e3)) === 16 ? 21 : 20) * 3600e3;
+    if (isOpen(day) && four + 1800e3 <= now) return four + 1800e3;
+  }
+  return 0;
+}
+
 /** Yahoo stamps a week or month at its start, but gives its closing price. This is when that close was, in seconds, never later than `last`. */
 export function closeOf(start: number, step: "1wk" | "1mo", last = Infinity): number {
   // Bars begin at midnight in New York, so a few hours later is safely the same date everywhere it matters.

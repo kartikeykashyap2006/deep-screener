@@ -169,7 +169,7 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   }
   fixScales([facts["us-gaap"], facts["ifrs-full"]]);
   if (classFacts.length && facts["us-gaap"]) fillFromClasses(facts["us-gaap"], classFacts, c.symbol);
-  const prices = readPrices(RAW, c.symbol), bank = isBank(c.sic);
+  const prices = readPrices(RAW, c.symbol, today), bank = isBank(c.sic);
   // Oil, gas, mining, pipelines and power. Mastercard once labelled its sales before rebates as well.
   const hedges = /^(10|12|13|29|46|49)/.test(c.sic) || c.symbol === "MA";
 

@@ -8,7 +8,8 @@ import { unknownIn } from "../web/src/screens.ts";
 import { matcher, readPrices } from "../pipeline/etf-build.ts";
 import { insiderSummary, settle, type Deal } from "../pipeline/insiders.ts";
 import { usualPayout } from "../pipeline/metrics.ts";
-import { daysMissed, isTradingDay, openDay } from "../shared/days.ts";
+import { lastClose } from "../pipeline/prices.ts";
+import { daysMissed, isTradingDay, openDay, pricesFinal } from "../shared/days.ts";
 import type { Company, EarningsEvent, Table, UserData } from "../shared/types.ts";
 import { mergeReports, toEvents } from "../worker/finnhub.ts";
 import { toFilings } from "../worker/sec.ts";
@@ -162,4 +163,21 @@ test("the stock page uses the newer quarters for P/E, P/S and the payout ratio, 
   const before = today(c, 100, 4), after = today({ ...c, recent }, 100, 4);
   assert.deepEqual([before.pe, before.ps, before.payout], [10, 2.5, 0.4]);
   assert.deepEqual([after.pe, after.ps, after.payout, after.eps, after.roe], [5, 1.25, 0.2, 10, before.roe]);
+});
+
+test("prices saved before the market closed are downloaded again", () => {
+  const at = (iso: string) => Date.parse(iso), final = (iso: string) => new Date(pricesFinal(at(iso))).toISOString().slice(0, 16);
+  assert.equal(final("2026-12-30T22:37:00Z"), "2026-12-30T21:30", "after the close");
+  assert.equal(final("2026-12-30T16:00:00Z"), "2026-12-29T21:30", "while it is open");
+  assert.equal(final("2026-12-31T02:58:00Z"), "2026-12-30T21:30", "a late start");
+  assert.equal(final("2026-12-28T04:00:00Z"), "2026-12-24T21:30", "Christmas and a weekend");
+  assert.equal(final("2026-07-14T23:00:00Z"), "2026-07-14T20:30", "summer time");
+});
+test("a day that hasn't ended has no closing price", () => {
+  const start = Date.UTC(2026, 11, 30, 14, 30) / 1000, end = start + 6.5 * 3600, before = start - 86400;
+  const chart = (stamps: number[], now: number, regular = { start, end }) => ({ chart: { result: [{ timestamp: stamps, meta: { regularMarketTime: now, currentTradingPeriod: { regular } } }] } });
+  assert.equal(lastClose(chart([before, start], start + 5000)), "2026-12-29", "open");
+  assert.equal(lastClose(chart([before, start], end)), "2026-12-30", "closed");
+  assert.equal(lastClose(chart([before], before + 6.5 * 3600)), "2026-12-29", "before the opening");
+  assert.equal(lastClose(null), null);
 });
