@@ -5,7 +5,7 @@ import { useJson } from "../data.ts";
 import { percent, short } from "../format.ts";
 import { Link, replace, useKept, useUrl } from "../nav.tsx";
 import { Change, downloadCsv, Empty, Failed, Loading, Star } from "../ui.tsx";
-import { ABOUT, GROUPS, MIN_ASSETS, MIN_RETURN, MIN_YIELD, pick, readView, SORTS, START, viewUrl, type SortId, type View } from "./filter.ts";
+import { ABOUT, GROUPS, MIN_ASSETS, MIN_RETURN, MIN_YIELD, pick, readView, SORTS, START, unknownIn, viewUrl, type SortId, type View } from "./filter.ts";
 import "./etf.css";
 
 type Entry = EtfEntry & { wholeFund?: true };
@@ -62,6 +62,7 @@ export default function EtfList() {
         <Choice label="Return" any="Any return" value={view.ret} options={MIN_RETURN} onChange={(ret) => set({ ret })} />
         <div className="etf-sort"><Choice label="Sort by" any="Largest" value={view.sort === "assets" ? "" : view.sort} options={SORTS.slice(1)} onChange={(s) => set({ sort: (s || "assets") as SortId, desc: s !== "symbol" })} /></div>
       </div>
+      {unknownIn(query).length > 0 && <p className="dim small" role="status">This link has a choice we don't know, so it was left out: {unknownIn(query).join(", ")}.</p>}
       <div className="etf-count">
         <p role="status"><b>{found.length.toLocaleString("en-US")}</b> {found.length === 1 ? "fund" : "funds"}{narrowed && <span className="dim"> of {data.length.toLocaleString("en-US")}</span>}</p>
         {narrowed && <button type="button" onClick={() => replace(viewUrl({ ...START, sort: view.sort, desc: view.desc }))}>Clear filters</button>}

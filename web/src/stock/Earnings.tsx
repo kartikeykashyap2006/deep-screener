@@ -8,6 +8,7 @@ import { date, fixed, growth, NONE, percent, short } from "../format.ts";
 import { Change, Failed, Loading, Segments, Term } from "../ui.tsx";
 import { nextResults, today as marketDay } from "../market/dates.ts";
 import { ticks, useWidth } from "../useWidth.ts";
+import { quartersOf } from "./calc.ts";
 import { announcements, guessNext, reaction } from "./earningsDates.ts";
 import { More, PairBars, safeUrl, Unavailable } from "./live.tsx";
 
@@ -79,7 +80,7 @@ function Analysts({ symbol }: { symbol: string }) {
 }
 
 export default function Earnings({ company }: { company: Company; price?: number }) {
-  const { symbol, quarterly: q } = company, [metric, setMetric] = useState<"revenue" | "epsDiluted">("revenue"), [max, setMax] = useState(8);
+  const { symbol, recent } = company, q = useMemo(() => (recent && !company.quarterly.ends.length ? quartersOf(recent) : company.quarterly), [company]), other = q !== company.quarterly, [metric, setMetric] = useState<"revenue" | "epsDiluted">("revenue"), [max, setMax] = useState(8);
   const earnings = useJson<Maybe<Report[]>>(`/api/earnings/${symbol}`, 3600_000), filed = useJson<FilingRow[] | Maybe<never>>(`/api/filings/${symbol}?cik=${company.cik}`), prices = useJson<Candles>(`/api/candles/${symbol}?interval=1d&range=5Y`);
   const filings = Array.isArray(filed.data) ? filed.data : undefined, reports = earnings.data?.available ? earnings.data.data : undefined;
   const money = (v: Value | undefined) => (v == null ? NONE : metricMoney(v, company.currency)), perShare = (v: Value | undefined) => (v == null ? NONE : `${company.currency ? "" : v < 0 ? "-$" : "$"}${fixed(company.currency ? v : Math.abs(v))}`);
@@ -90,7 +91,7 @@ export default function Earnings({ company }: { company: Company; price?: number
       const [quarter, year] = label.split(" "), before = q.labels.indexOf(`${quarter} ${Number(year) - 1}`), was = (key: string) => (before < 0 ? null : value(key, before));
       return { label, end: q.ends[i], revenue: value("revenue", i), revenueWas: was("revenue"), eps: value("epsDiluted", i), epsWas: was("epsDiluted"), filing: out[i], move: prices.data ? reaction(out[i]?.accepted, prices.data) : null };
     });
-  }, [company, filings, prices.data]);
+  }, [q, filings, prices.data]);
   const eps = metric === "epsDiluted", show = eps ? perShare : money, now = (r: (typeof rows)[number]) => (eps ? r.eps : r.revenue), was = (r: (typeof rows)[number]) => (eps ? r.epsWas : r.revenueWas);
   const last = rows.slice(-8), moves = rows.flatMap((r) => (r.move ? [Math.abs(r.move.change)] : [])), newest = [...rows].reverse();
   const waiting = filed.loading || prices.loading;
@@ -106,7 +107,7 @@ export default function Earnings({ company }: { company: Company; price?: number
       </section>
       <section>
         <h2>Past results</h2>
-        <p className="lv-words dim">{moves.length >= 4 ? <>After the last {moves.length} reports, the price moved {percent(moves.reduce((a, b) => a + b, 0) / moves.length, 1)} on average, up or down, in the <Term help="The first trading day that could react: the same day for results before the market closes at 4 pm in New York, the next one for results after that.">next session</Term>.</> : waiting ? "Working out how the price reacted…" : "Quarterly figures as reported to the SEC."}</p>
+        <p className="lv-words dim">{moves.length >= 4 ? <>After the last {moves.length} reports, the price moved {percent(moves.reduce((a, b) => a + b, 0) / moves.length, 1)} on average, up or down, in the <Term help="The first trading day that could react: the same day for results before the market closes at 4 pm in New York, the next one for results after that.">next session</Term>.</> : waiting ? "Working out how the price reacted…" : other ? "Its reports to the SEC give figures only once a year, so these quarters come from Yahoo Finance." : "Quarterly figures as reported to the SEC."}</p>
         <div className="scroll"><table className="lv-table">
           <thead><tr><th>Quarter</th><th>Reported</th><th>Revenue</th><th className="wide">Earnings per share</th><th>Price after</th></tr></thead>
           <tbody>{newest.slice(0, max).map((r) => (
@@ -120,7 +121,7 @@ export default function Earnings({ company }: { company: Company; price?: number
           ))}</tbody>
         </table></div>
         <More left={newest.length - max} onClick={() => setMax(max + 50)} />
-        <p className="dim small">Small figures show the change from the same quarter a year before.{company.currency && ` Amounts are in ${company.currency}.`} Sources: SEC filings and Yahoo Finance prices. {!waiting && !filings && "Report dates aren't available right now."}{!waiting && filings && !moves.length && "This company doesn't file its results in a way that gives a date."}</p>
+        <p className="dim small">Small figures show the change from the same quarter a year before.{company.currency && ` Amounts are in ${company.currency}.`} {other ? "Earnings per share are worked out from the profit and the number of shares in the latest yearly report, for one ordinary share. Source: Yahoo Finance. " : "Sources: SEC filings and Yahoo Finance prices. "}{!waiting && !filings && "Report dates aren't available right now."}{!waiting && filings && !moves.length && "This company doesn't file its results in a way that gives a date."}</p>
       </section>
       <section>
         <h2>Expected and actual earnings per share</h2>

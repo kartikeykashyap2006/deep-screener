@@ -25,6 +25,8 @@ export const getUser = () => data;
 /** Changes saved data. Pass a function that returns the parts to replace. */
 export function saveUser(change: (d: UserData) => Partial<UserData>) {
   put({ ...data, ...change(data), updatedAt: Date.now() });
+  // Not saved everywhere until it has been sent.
+  if (status.state === "synced") report({ ...status, state: "syncing" });
   soon(1500);
 }
 export function useUser(): UserData {

@@ -3,9 +3,9 @@ import { GROUPS, METRIC, METRICS, SERIES } from "../../../shared/metrics.ts";
 import type { Filter, ScreenerData, Value } from "../../../shared/types.ts";
 import { date } from "../format.ts";
 import { MetricTable, type ExtraColumn } from "../MetricTable.tsx";
-import { go, Link } from "../nav.tsx";
+import { go, Link, useUrl } from "../nav.tsx";
 import { useScreener } from "../screenerData.ts";
-import { describeFilter, filterParam, isText, passedYears, READY_SCREENS, runScreen, seriesNeeded, seriesOf, sortRows, TEXT, useHistories, yearMarks, type Histories, type Sort, type YearsFilter } from "../screens.ts";
+import { unknownIn, describeFilter, filterParam, isText, passedYears, READY_SCREENS, runScreen, seriesNeeded, seriesOf, sortRows, TEXT, useHistories, yearMarks, type Histories, type Sort, type YearsFilter } from "../screens.ts";
 import { newId, saveUser, useUser } from "../store.ts";
 import { downloadCsv, Failed, Loading, OldPrices, Segments, Term } from "../ui.tsx";
 import { YEAR_ITEMS, type Item } from "./items.ts";
@@ -91,6 +91,9 @@ function Page({ data }: { data: ScreenerData }) {
     adjust({ screen: part.id, cols: view === "mine" ? mine : [] });
     setSaid(`Saved “${part.name}”`);
   };
+  const { query } = useUrl(), odd = useMemo(() => unknownIn(query), [query]);
+  // A sector or country written in a way that no company here has.
+  const nowhere = useMemo(() => filters.flatMap((f) => (f.type === "text" ? f.any.filter((v) => !(data[f.id] as string[]).includes(v)).map((v) => `${TEXT[f.id].toLowerCase()} “${v}”`) : [])), [data, filters]);
   const apply = useCallback((next: Filter[]) => move({ filters: next }), [move]);
   // Also the order, which would otherwise stay on a column the cleared filters brought in.
   const clear = () => move({ filters: [], screen: "", sort: DEFAULT_SORT });
@@ -160,6 +163,8 @@ function Page({ data }: { data: ScreenerData }) {
       </div>
 
       <OldPrices day={data.priceDate} />
+      {odd.length > 0 && <p className="scr-news small" role="status">This link has {odd.length === 1 ? "a filter" : `${odd.length} filters`} we don't know, so {odd.length === 1 ? "it was" : "they were"} left out: {odd.join(", ")}.</p>}
+      {nowhere.length > 0 && <p className="scr-news small" role="status">No company here has the {nowhere.join(" or the ")}.</p>}
       <div className="scr-bar" ref={results}>
         <p className="scr-count" aria-live="polite">{waiting ? <span className="dim">{broken.length ? "Not counted" : "Counting…"}</span> : <><b>{n(sorted.length)}</b> {sorted.length === 1 ? "company" : "companies"}{filters.length > 0 && <span className="dim"> of {n(data.symbol.length)}</span>}</>}</p>
         {phone && <button type="button" onClick={() => setOpen({ what: "filters" })}>Filters{filters.length > 0 && ` (${filters.length})`}</button>}

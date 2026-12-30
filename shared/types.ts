@@ -1,5 +1,7 @@
 export type Value = number | null;
 export type Table = { labels: string[]; ends: string[]; rows: Record<string, Value[]> };
+/** The latest four or five quarters of a company whose own reports here are yearly only, oldest first, in its currency and per ordinary share. */
+export type Recent = { ends: string[]; netIncome: number[]; eps: number[]; revenue?: Value[] };
 export type Company = {
   symbol: string; name: string; exchange: string; industry: string; cik: number; aliases: string[];
   shares: Value; annual: Table; quarterly: Table; ttm: Table;
@@ -20,6 +22,7 @@ export type Company = {
   parts?: PartsBy;
   about?: About;
   shorts?: Shorts;
+  recent?: Recent;
   results?: string[]; /** No statements a computer can read. */ bare?: boolean; /** Too new to have filed a yearly report. */ young?: boolean; owners?: Owners; insiderYears?: InsiderYears;
 };
 /** Open-market trades by leaders and directors in each year from `first` on, in dollars and in people. */

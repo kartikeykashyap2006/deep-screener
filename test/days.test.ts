@@ -86,6 +86,6 @@ test("the price at the end of a reporting period is the nearest month's", () => 
 test("the last close is shown under its day in New York", () => {
   const close = Date.UTC(2026, 11, 28, 21), plain = (s: string) => s.replace(/\u202f/g, " ");
   assert.equal(plain(priceTime(close, true, "Asia/Kolkata")), "Dec 28, 4:00 PM in New York (2:30 AM your time)");
-  assert.equal(plain(priceTime(close, true, "America/New_York")), "Dec 28, 4:00 PM");
-  assert.equal(plain(priceTime(close, false, "Asia/Kolkata")), "Dec 29, 2:30 AM");
+  assert.equal(plain(priceTime(close, true, "America/New_York")), "Dec 28, 4:00 PM New York time");
+  assert.equal(plain(priceTime(close, false, "Asia/Kolkata")), "Dec 29, 2:30 AM your time");
 });

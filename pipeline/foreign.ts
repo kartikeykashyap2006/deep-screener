@@ -238,7 +238,9 @@ function yearlySixK(facts: Facts): Facts {
   const annual = flows.filter((f) => /^(10-K|20-F|40-F)/.test(f.form) && full(f)).reduce((a, f) => (f.end > a ? f.end : a), "2000-01-01");
   const newest = new Map<string, string>();
   for (const f of flows) if (/^6-K/.test(f.form) && f.end > (newest.get(f.accn) ?? "")) newest.set(f.accn, f.end);
-  const yearly = new Set(flows.filter((f) => full(f) && newest.get(f.accn) === f.end && day(f.end) - day(annual) > 300).map((f) => f.accn));
+  // Novo Nordisk did so until 2021: years that no annual report here has count too, when they end in the same month.
+  const had = new Set(flows.filter((f) => /^(10-K|20-F|40-F)/.test(f.form) && full(f)).map((f) => f.end)), months = new Set([...had].map((e) => e.slice(5, 7)));
+  const yearly = new Set(flows.filter((f) => full(f) && newest.get(f.accn) === f.end && (day(f.end) - day(annual) > 300 || (!had.has(f.end) && months.size === 1 && months.has(f.end.slice(5, 7))))).map((f) => f.accn));
   // Two such reports ending in different months would mean rolling 12-month figures, not fiscal years.
   if (!yearly.size || new Set([...yearly].map((a) => newest.get(a)!.slice(5, 7))).size > 1) return facts;
   return Object.fromEntries(Object.entries(facts).map(([tag, { units }]) => [tag, { units: Object.fromEntries(Object.entries(units).map(([u, l]) => [u, l.map((f) => (yearly.has(f.accn) ? { ...f, form: "40-F" } : f))])) }]));

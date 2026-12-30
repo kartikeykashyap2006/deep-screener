@@ -60,7 +60,7 @@ export function parseCsv(file: string): string[][] {
 }
 
 /** Beyond this it's a slip, and the sums would no longer fit on the page. */
-const MOST = 1e9;
+export const MOST = 1e9;
 /** Reads "1,200.5" or "$150". A comma may only group thousands: "1,5" could mean 1.5, so it is never quietly read as 15. */
 export function amount(text: string | undefined): Value {
   const t = (text ?? "").replace(/[$\s]/g, ""), clean = /^-?\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?$/.test(t) ? t.replaceAll(",", "") : t;

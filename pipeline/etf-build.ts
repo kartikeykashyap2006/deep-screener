@@ -74,7 +74,7 @@ export function matcher(index: IndexEntry[], listed: [number, string, string, st
   };
 }
 
-type Prices = { price: Value; priced?: string; since?: string; return1Y: Value; return5Y: Value; dividendYield: Value; payoutsMissing?: boolean };
+type Prices = { price: Value; priced?: string; since?: string; return1Y: Value; return5Y: Value; dividendYield: Value; payoutsMissing?: boolean; payoutLate?: string };
 /** Returns count distributions as reinvested. From weekly closes, so a start date can be a few days off. */
 export function readPrices(raw: any, now: number): Prices {
   const none: Prices = { price: null, return1Y: null, return5Y: null, dividendYield: null }, r = raw?.chart?.result?.[0], m = r?.meta;
@@ -98,6 +98,9 @@ export function readPrices(raw: any, now: number): Prices {
     out.dividendYield = newest > last - 365 * 86400 ? digits(paid.filter((d) => d.date > newest - 355 * 86400).reduce((s, d) => s + d.amount, 0) / price) : 0;
     // It paid until a year or so ago: more likely that the price site misses the latest payouts than that they stopped.
     if (out.dividendYield === 0 && newest > last - 1000 * 86400 && paid.length > 1) { out.dividendYield = null; out.payoutsMissing = true; }
+    // Paid at this time a year ago, but nothing is listed for it now: the price site is behind, and the returns lack that payout.
+    const due = paid.map((d) => d.date + 365.25 * 86400).filter((t) => t > newest + 25 * 86400 && t < last - 3 * 86400);
+    if (out.dividendYield && due.length) out.payoutLate = day(Math.min(...due)).slice(0, 7);
   }
   return out;
 }
@@ -182,7 +185,7 @@ export function buildEtfs() {
     const found = e.trust && !report && !note && listings.get(e.cik!) === 1 ? json(`${RAW}/trust/${e.cik}-net.json`) : null, trust = found && Date.now() - Date.parse(found.date) < 300 * 86400e3 ? found : null;
     const entry: EtfEntry & { wholeFund?: true } = {
       symbol: e.symbol, name: e.name, exchange: e.exchange, issuer: issuerOf(e.name, (w) => words.get(w) ?? 0), category: categoryOf(e.name, mix),
-      assets: digits(report?.netAssets ?? trust?.value ?? null, 5), holdings: rows.length || null, price: prices.price, return1Y: prices.return1Y, return5Y: prices.return5Y, dividendYield: prices.dividendYield, ...(prices.payoutsMissing && { payoutsMissing: true }),
+      assets: digits(report?.netAssets ?? trust?.value ?? null, 5), holdings: rows.length || null, price: prices.price, return1Y: prices.return1Y, return5Y: prices.return5Y, dividendYield: prices.dividendYield, ...(prices.payoutsMissing && { payoutsMissing: true }), ...(prices.payoutLate && { payoutLate: prices.payoutLate }),
       ...(report && report.classes > 1 && { wholeFund: true as const }),
     };
     const sectors = new Map<string, number>(), countries = new Map<string, number>(), types = new Map<string, number>();

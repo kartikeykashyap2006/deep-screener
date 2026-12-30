@@ -8,7 +8,7 @@
 .ch-dot { fill: var(--c); } .ch-ring { stroke: var(--bg); stroke-width: 2; }
 .ch-rose path, .ch-rose rect { stroke: var(--up); } .ch-rose rect { fill: var(--bg); } .ch-fell path, .ch-fell rect { stroke: var(--down); fill: var(--down); }
 .ch-volume { fill: var(--dim); opacity: 0.6; }
-svg .ch-name { fill: var(--ink); font-weight: 600; } svg .ch-inside { paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
+svg .ch-name { fill: var(--ink); font-weight: 600; }
 .ch-mark { fill: var(--bg); stroke: var(--dim); stroke-width: 1.2; } svg .ch-mark-text { font-size: 9px; font-weight: 700; }
 
 .ch-readout { min-height: 3.1em; } .ch-readout > p { min-height: 1.55em; } .ch-readout b { font-size: 1.1rem; }

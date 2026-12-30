@@ -73,9 +73,15 @@ export function merge(items: NewsItem[], max = 60): NewsItem[] {
 
 export const news = (symbol: string | null, env: Env) => cached(`n:${symbol}`, symbol ? 600 : 300, async () => {
   const now = Date.now(), key = env.FINNHUB_KEY;
-  const jobs = [getText(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(symbol ?? "^GSPC,^DJI,^IXIC")}&region=US&lang=en-US`).then(parseRss)];
+  const twice = <T,>(load: () => Promise<T>) => load().catch(async () => { await new Promise((r) => setTimeout(r, 700)); return load(); });
+  const jobs = [twice(() => getText(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(symbol ?? "^GSPC,^DJI,^IXIC")}&region=US&lang=en-US`)).then(parseRss)];
   if (key) jobs.push((symbol ? finnhub("company-news", { symbol: symbol.replace("-", "."), from: day(now - 14 * 864e5), to: day(now) }, key) : finnhub("news", { category: "general" }, key)).then(fromFinnhub));
   const done = await Promise.allSettled(jobs), good = done.flatMap((d) => (d.status === "fulfilled" ? [d.value] : []));
-  if (!good.length) throw (done[0] as PromiseRejectedResult).reason;
-  return merge(good.flat());
+  // Both sources can fail for a moment. Slightly older headlines, each with its own time, are better than none.
+  if (!good.length) { const old = last.get(String(symbol)); if (old && now - old.at < 12 * 36e5) return old.items; throw (done[0] as PromiseRejectedResult).reason; }
+  const items = merge(good.flat());
+  if (last.size > 60) last.clear();
+  if (items.length) last.set(String(symbol), { at: now, items });
+  return items;
 });
+const last = new Map<string, { at: number; items: NewsItem[] }>();

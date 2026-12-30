@@ -112,7 +112,7 @@ function Statements({ company, statement, price, priceAt, estimated }: { company
       {!line ? <p className="notice">No {TITLES[statement].toLowerCase()} figures have been reported in a form we can read.</p> : <>
         <Bars name={what(line)} labels={table.labels} values={table.rows[line.key]} format={(v) => label(v, line.kind)} tick={(v) => tick(v, line.kind)} />
         <p className="dim small">
-          {ratios ? `Valuations use the share price at the end of the month each period closed in, and today's price for the latest column.${estimated ? " Past share counts are estimated from dividends paid, because this company doesn't report one count for all its share classes." : ""}`
+          {ratios ? `Valuations use the share price at the end of the month each period closed in, and today's price for the latest column. Returns on equity, assets and capital use the average of the balance at the start and the end of the year. The payout ratio here is every dividend paid out of the whole profit; the Overview and the screener take the dividend on one ordinary share out of the profit on one share, so the two can differ a little.${estimated ? " Past share counts are estimated from dividends paid, because this company doesn't report one count for all its share classes." : ""}`
             : mode === "growth" ? "Change against the same period a year earlier. Blank when the earlier figure was zero or negative."
             : mode === "share" ? `Each line as a share of ${whole === "assets" ? "total assets" : "revenue"} in the same period.`
             : `Figures in ${money} millions, except per-share figures. Per-share figures are adjusted for stock splits.`}

@@ -6,7 +6,7 @@ import { Link } from "../nav.tsx";
 import { indexOf, useScreener } from "../screenerData.ts";
 import { getUser, newId, saveUser, useUser } from "../store.ts";
 import { Change, downloadCsv, Empty } from "../ui.tsx";
-import { amount, notYetIn, positions, readHoldings, split, totals, type Holding } from "./portfolio.ts";
+import { amount, notYetIn, positions, readHoldings, split, totals, type Holding, MOST as LARGEST } from "./portfolio.ts";
 import { asOf, dayChange, type Quotes } from "./quotes.ts";
 
 /** Far more than a person holds, and still quick to show and to share between devices. */
@@ -78,7 +78,8 @@ function HoldingForm({ start, catalog, onClose, onRemove }: { start?: Holding; c
   const box = useRef<HTMLFormElement>(null);
   useEffect(() => { box.current?.scrollIntoView({ block: "nearest" }); box.current?.focus({ preventScroll: true }); }, []);
   const n = number(shares), c = number(cost), ready = symbol !== "" && !!n && (cost.trim() === "" || c !== null);
-  const hint = shares.trim() && !n ? "Write the number of shares as a plain number, such as 10 or 2.5." : cost.trim() && c === null ? "Write the cost as a plain number, such as 150.25, or leave it empty." : "";
+  const huge = [shares, cost].some((t) => /^\d+(\.\d*)?$/.test(t.replace(/[$,\s]/g, "")) && Number(t.replace(/[$,\s]/g, "")) > LARGEST);
+  const hint = huge ? "That number is too large: one billion is the most that can be saved." : shares.trim() && !n ? "Write the number of shares as a plain number, such as 10 or 2.5." : cost.trim() && c === null ? "Write the cost as a plain number, such as 150.25, or leave it empty." : "";
   const save = (e: FormEvent) => {
     e.preventDefault();
     if (!ready) return;

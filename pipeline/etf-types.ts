@@ -9,6 +9,8 @@ export type EtfFile = Omit<Etf, "top"> & {
   priced?: string; since?: string;
   /** It used to pay, but the price source lists nothing for over a year. */
   payoutsMissing?: boolean;
+  /** The month in which a payout was due that the price site doesn't list. */
+  payoutLate?: string;
   /** When the holdings report was made public, its page at the SEC, and all weights added up. */
   filed?: string; source?: string; total?: number;
   /** Why there are no holdings. */

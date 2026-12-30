@@ -41,7 +41,7 @@ export function piotroski(c: Company): Check[] {
   return [
     { name: "Made a profit", rule: "Net income above zero", pass: test(profit, (n) => n > 0), numbers: say([profit], () => short(profit, "$")) },
     { name: "Business brought in cash", rule: "Operating cash flow above zero", pass: test(cash, (n) => n > 0), numbers: say([cash], () => short(cash, "$")) },
-    pair("Return on assets went up", "Profit for each dollar of assets, higher than the year before", over("netIncome", "totalAssets", i), over("netIncome", "totalAssets", j), true, pc),
+    pair("Return on assets went up", "Profit for each dollar of assets at the end of the year, higher than the year before. The Ratios tab uses the average over the year, so its figures differ a little", over("netIncome", "totalAssets", i), over("netIncome", "totalAssets", j), true, pc),
     { name: "Cash backs up the profit", rule: "Operating cash flow larger than net income", pass: cash === null || profit === null ? null : cash > profit, numbers: say([cash, profit], () => `${short(cash, "$")} cash, ${short(profit, "$")} profit`) },
     pair("No more long-term debt", "Long-term debt as a share of assets, not higher than the year before", over("longDebt", "totalAssets", i), over("longDebt", "totalAssets", j), false, pc),
     pair("Bills better covered", "Current ratio higher than the year before", over("currentAssets", "currentLiabilities", i), over("currentAssets", "currentLiabilities", j), true, (n) => fixed(n)),

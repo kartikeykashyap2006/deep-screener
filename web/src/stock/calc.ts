@@ -1,6 +1,6 @@
 // The sums behind the stock page. No React in here, so every rule can be tested.
-import { cagr, dividendYears, regularDividends, streak, usualPayout } from "../../../pipeline/metrics.ts";
-import type { Company, Table, Value } from "../../../shared/types.ts";
+import { cagr, dividendYears, lastFour, regularDividends, streak, usualPayout } from "../../../pipeline/metrics.ts";
+import type { Company, Recent, Table, Value } from "../../../shared/types.ts";
 
 export const DAY = 86400e3;
 export type Points = [number, number][];
@@ -70,7 +70,8 @@ export function inDollars(c: Company): Company {
   });
   const money = (row: Value[]) => row.map((v) => times(v, rate));
   const parts = c.parts && Object.fromEntries(Object.entries(c.parts).map(([k, p]) => [k, { ends: p.ends, rows: p.rows.map((r) => ({ name: r.name, values: money(r.values), ...(r.profit && { profit: money(r.profit) }) })), ...(p.rest && { rest: money(p.rest) }) }]));
-  return { ...c, ...(parts && { parts }), currency: undefined, usdRate: undefined, adrRatio: undefined, shares: times(c.shares, adr ? 1 / adr : null), annual: table(c.annual), quarterly: table(c.quarterly), ttm: table(c.ttm) };
+  const recent = c.recent && rate !== null && adr !== null ? { ...c.recent, netIncome: c.recent.netIncome.map((v) => v * rate), eps: c.recent.eps.map((v) => v * rate * adr), ...(c.recent.revenue && { revenue: money(c.recent.revenue) }) } : undefined;
+  return { ...c, ...(parts && { parts }), recent, currency: undefined, usdRate: undefined, adrRatio: undefined, shares: times(c.shares, adr ? 1 / adr : null), annual: table(c.annual), quarterly: table(c.quarterly), ttm: table(c.ttm) };
 }
 
 /** No debt lines and no interest means no debt. Some interest, or a large company deep in liabilities (Paccar), means we don't know. Same rule as the screener. */
@@ -123,6 +124,12 @@ export function withShares(c: Company, dividends: Points = []): { company: Compa
   return { company, estimated };
 }
 
+/** Quarters named by the month they end in, because fiscal years differ. */
+export function quartersOf(r: Recent): Table {
+  const quarter = (iso: string) => { const m = Number(iso.slice(5, 7)) - (Number(iso.slice(8)) < 15 ? 1 : 0); return `Q${Math.max(1, Math.ceil(m / 3))} ${iso.slice(0, 4)}`; };
+  return { labels: r.ends.map(quarter), ends: r.ends, rows: { revenue: r.revenue ?? r.ends.map(() => null), epsDiluted: r.eps, netIncome: r.netIncome } };
+}
+
 // ---- Valuation over time
 export const MULTIPLES = ["pe", "ps", "pfcf", "pb", "evEbitda", "dividendYield"] as const;
 export type Multiple = (typeof MULTIPLES)[number];
@@ -151,6 +158,7 @@ export function knownFigures(c: Company): Known[] {
     if (year) for (const k of Object.keys(mine)) year.values[k] ??= mine[k];
     else found.set(end, { end: e, known: e + 45 * DAY, values: mine });
   });
+  if (c.recent) { const n = lastFour(c.recent), e = Date.parse(n.end); found.set(n.end, { end: e, known: e + 45 * DAY, values: { epsDiluted: n.eps, revenue: n.revenue } }); }
   return [...found.values()].sort((a, b) => a.known - b.known);
 }
 
@@ -215,16 +223,17 @@ export function today(c: Company, price?: number, paid: Value = null): Now {
   const old = [c.quarterly, c.annual].map((x) => cellOf(x, "equity", x.ends.findIndex((e) => Math.abs(end - Date.parse(e) - 365 * DAY) < 20 * DAY))).find((v) => v !== null) ?? null;
   // The same limits as the screener: figures this far off are a wrong share count or unit, clients' money in the cash flow of a bank or broker,
   // or the shares of a merged company over the sales of one half.
-  const upTo = (v: Value, max: number): Value => (v !== null && v <= max && !c.merged ? v : null), pe = profit !== null && profit < 0 ? null : eps === null ? ratio(cap, profit) : ratio(price ?? null, eps);
+  const upTo = (v: Value, max: number): Value => (v !== null && v <= max && !c.merged ? v : null), newer = c.recent && !apart ? lastFour(c.recent) : null,
+    pe = newer ? ratio(price ?? null, newer.eps) : profit !== null && profit < 0 ? null : eps === null ? ratio(cap, profit) : ratio(price ?? null, eps);
   const fcf = c.sector === "Financials" && (t("freeCashFlow") ?? 0) > (t("revenue") ?? Infinity) || c.merged ? null : t("freeCashFlow");
   return {
-    cap, ev, eps, pe: pe !== null && pe > 0 && (pe < 0.2 || pe > 1e4) ? null : pe, ps: upTo(ratio(cap, t("revenue")), 5000), pb: upTo(ratio(cap, equity), 1000), pfcf: ratio(cap, fcf),
+    cap, ev, eps, pe: pe !== null && pe > 0 && (pe < 0.2 || pe > 1e4) ? null : pe, ps: upTo(ratio(cap, newer?.revenue ?? t("revenue")), 5000), pb: upTo(ratio(cap, equity), 1000), pfcf: ratio(cap, fcf),
     evEbitda: ev === null || ev <= 0 || c.merged ? null : ratio(ev, t("ebitda")), fcfYield: ratio(fcf, cap),
     operatingMargin: ratio(t("operatingIncome"), t("revenue")), netMargin: ratio(t("netIncome"), t("revenue")),
     roe: equity === null || equity <= 0 || (old !== null && old <= 0) ? null : ratio(t("netIncome"), old === null ? equity : (equity + old) / 2),
     debtToEquity: ratio(debt, equity), netDebtToEbitda: debt === null || cash === null ? null : ratio(debt - cash, t("ebitda")),
     interestCover: ratio(t("ebit") ?? t("operatingIncome"), t("interestExpense")), currentRatio: ratio(t("currentAssets"), t("currentLiabilities")),
-    dividendYield: price && paid ? paid / price : null, payout: paid ? ratio(paid, eps ?? ratio(t("netIncome"), c.shares)) : null, fcfPayout: ratio(usualPayout(t("dividendsPaid"), c.annual.rows.dividendsPaid?.at(-1) ?? null, c.adrRatio === undefined ? paid : null, c.shares), t("freeCashFlow")),
+    dividendYield: price && paid ? paid / price : null, payout: paid ? ratio(paid, newer?.eps ?? eps ?? ratio(t("netIncome"), c.shares)) : null, fcfPayout: ratio(usualPayout(t("dividendsPaid"), c.annual.rows.dividendsPaid?.at(-1) ?? null, c.adrRatio === undefined ? paid : null, c.shares), t("freeCashFlow")),
   };
 }
 

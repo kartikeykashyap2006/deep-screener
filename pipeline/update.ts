@@ -75,6 +75,7 @@ const PLAN: Plan = {
   downloads: [
     { id: "fetch", what: "Reports and prices", args: script("fetch"), saved: "universe.json", required: true, env: { CHANGED_ONLY: "1" } },
     { id: "foreign", what: "Foreign companies", args: script("foreign", "--fetch"), saved: "adr" },
+    { id: "recent", what: "Recent quarters of foreign companies", args: script("recent"), saved: "recent" },
     // The first time five reports back, as each covers about three years. Later only the new ones.
     { id: "segments", what: "Sales by product and region", args: script("segments", "--fetch"), saved: "segments", firstEnv: { REPORTS_BACK: "5" } },
     { id: "about", what: "Company descriptions", args: script("about", "--fetch"), saved: "about" },

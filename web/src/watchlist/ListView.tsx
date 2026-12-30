@@ -71,7 +71,7 @@ export function ListView({ list, catalog, quotes, error, view, onView, onList, t
   useEffect(() => { const box = pills.current, on = box?.querySelector<HTMLElement>("[aria-pressed=true]"); if (box && on) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2; }, [list.id]);
   return <>
     <div ref={pills} className="wl-lists" role="group" aria-label="Your lists">
-      {lists.map((w) => <button key={w.id} type="button" className="wl-list" aria-pressed={w.id === list.id} onClick={() => { onList(w.id); setOpen(null); }}>{w.name} <span className="dim">{w.symbols.length}</span></button>)}
+      {lists.map((w) => <button key={w.id} type="button" className="wl-list" aria-pressed={w.id === list.id} onClick={() => { onList(w.id); setOpen(null); }}><span>{w.name}</span> <span className="dim">{w.symbols.length}</span></button>)}
       <button type="button" className="wl-list" onClick={create}>+ New list</button>
     </div>
     {editing && (

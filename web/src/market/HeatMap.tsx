@@ -26,7 +26,8 @@ function Map({ data }: { data: ScreenerData }) {
   const { query } = useUrl(), [box, width] = useWidth<HTMLDivElement>(), phone = width > 0 && width < 640;
   const [palette, setPalette] = useState(savedPalette), [more, setMore] = useState(false);
   const by = SHADES.find((s) => s.id === query.get("color")) ?? SHADES[0], equal = query.get("size") === "equal";
-  const count = COUNTS.includes(query.get("top") ?? "") ? query.get("top")! : "500", list = query.get("view") === "list";
+  const list = query.get("view") === "list", start = phone && query.get("sector") ? "100" : "500"; // fewer boxes on a phone, so that most have room for a name
+  const count = COUNTS.includes(query.get("top") ?? "") ? query.get("top")! : start;
   const set = (changes: Record<string, string | null>, step = false) => {
     const next = new URLSearchParams(query);
     for (const [k, v] of Object.entries(changes)) if (v === null) next.delete(k); else next.set(k, v);
@@ -56,7 +57,7 @@ function Map({ data }: { data: ScreenerData }) {
         <Segments label="Or colour by" options={SHADES.filter((s) => !s.price).map((s) => [s.id, s.name] as const)} value={by.id} onChange={(id) => set({ color: id })} />
         <label>Sector <select value={sector ?? ""} onChange={(e) => set({ sector: e.target.value || null }, true)}><option value="">All sectors</option>{sectors.map((s) => <option key={s}>{s}</option>)}</select></label>
         <label>Box size <select value={equal ? "equal" : "cap"} onChange={(e) => set({ size: e.target.value === "equal" ? "equal" : null })}><option value="cap">Market cap</option><option value="equal">All the same</option></select></label>
-        <label>Companies <select value={sizes.find((n) => Number(n) >= Math.min(there, Number(count))) ?? sizes.at(-1)} onChange={(e) => set({ top: e.target.value === "500" ? null : e.target.value })}>{sizes.map((n) => <option key={n} value={n}>{there <= Number(n) ? `All ${there.toLocaleString("en-US")}` : `Largest ${Number(n).toLocaleString("en-US")}`}</option>)}</select></label>
+        <label>Companies <select value={sizes.find((n) => Number(n) >= Math.min(there, Number(count))) ?? sizes.at(-1)} onChange={(e) => set({ top: e.target.value === start ? null : e.target.value })}>{sizes.map((n) => <option key={n} value={n}>{there <= Number(n) ? `All ${there.toLocaleString("en-US")}` : `Largest ${Number(n).toLocaleString("en-US")}`}</option>)}</select></label>
         {by.price && <label>Colours <select value={palette} onChange={(e) => { const p = e.target.value as "green" | "blue"; setPalette(p); savePalette(p); }}><option value="green">Green and red</option><option value="blue">Blue and orange</option></select></label>}
         <Segments label="Show as" options={[["map", "Map"], ["list", "List"]] as const} value={list ? "list" : "map"} onChange={(v) => set({ view: v === "list" ? "list" : null })} />
       </div>
@@ -131,6 +132,7 @@ function Picture({ data, shown, by, width, equal, phone, zoomed }: { data: Scree
       <div onPointerDown={(e) => { touched.current = e.pointerType === "touch"; }} onPointerMove={move} onPointerLeave={(e) => { if (e.pointerType !== "touch") setOn(null); }} onClick={click}>
         <Treemap branches={branches} width={width} height={height} values={values} steps={by.steps} label={`${shown.length} companies as boxes, coloured by: ${by.long}. Choose List above for the same numbers as text.`} />
       </div>
+      {width < 640 && <p className="dim small">Tap a box to see the company. The smallest ones have no room for a name.</p>}
       {on && leaf && <>
         <div className="hm-ring" style={{ left: leaf.x, top: leaf.y, width: leaf.w, height: leaf.h }} />
         <Card data={data} i={on.i} leaf={leaf} width={width} height={height} by={by} touch={on.touch} close={() => setOn(null)} />

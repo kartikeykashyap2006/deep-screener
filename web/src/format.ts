@@ -29,5 +29,7 @@ const timeIn = (timeZone?: string) => (time: number) => new Date(time).toLocaleS
 /** When a price is from. The last close belongs to a day in New York, which may already be the next one here. */
 export function priceTime(time: number, stale: boolean, zone?: string): string {
   const there = timeIn("America/New_York")(time), here = timeIn(zone)(time);
-  return !stale || there === here ? here : `${there} in New York (${here.replace(/^.*, /, "")} your time)`;
+  return there === here ? `${here} New York time` : !stale ? `${here} your time` : `${there} in New York (${here.replace(/^.*, /, "")} your time)`;
 }
+/** A fund isn't a person, and nor is every owner of over 10%. */
+export const buyers = (people: number, large: number) => [people && (people === 1 ? "1 person" : `${people} people`), large && (large === 1 ? "1 fund or large owner" : `${large} funds or large owners`)].filter(Boolean).join(" and ");

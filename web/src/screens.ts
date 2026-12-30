@@ -293,6 +293,9 @@ export function filtersFrom(query: URLSearchParams): Filter[] {
   }
   return out;
 }
+const NOT_FILTERS = new Set(["screen", "view", "cols", "sort", "gaps", "show", "chart", "page"]);
+/** Parts of a link that aren't a filter we can use, so that the page can say it left them out. */
+export const unknownIn = (query: URLSearchParams): string[] => [...new Set([...query].filter(([id, v]) => !NOT_FILTERS.has(id) && v.trim() && !(id === "sector" && v.startsWith("-")) && !filtersFrom(new URLSearchParams([[id, v]])).length).map(([id, v]) => `${id}=${v}`.slice(0, 60)))];
 export type ScreenLink = Pick<Screen, "filters"> & Partial<Pick<Screen, "id" | "columns" | "sort">> & { view?: string; includeMissing?: boolean };
 export function screenUrl(s: ScreenLink): string {
   const q = new URLSearchParams();

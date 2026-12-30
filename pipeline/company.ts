@@ -1,4 +1,5 @@
 // Everything about one company: statements, metrics and labels, from the raw downloads.
+import { recentOf } from "./recent.ts";
 import { NO_CAPEX_LINE, OWN_TAGS, ownLabels } from "./ownlabels.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -285,16 +286,18 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
       else t.rows[k] = row;
     }
   }
+  const recent = form !== "10-K" && !quarterly.ends.length && !merged ? recentOf(c.symbol, annual, ttm.ends[0] ?? "", built.currency ?? "USD", built.shares) : null;
+  if (recent) (built.notes ??= []).push(`Its reports to the SEC give figures only once a year. P/E${recent.revenue ? ", P/S" : ""} and the payout ratio use the four quarters to ${new Date(recent.ends.at(-1)!).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}, taken from Yahoo Finance. The other figures are for the last full year.`);
   const name = companyName(c.symbol, c.name, wordsIn(c.cik)), { sector, industry } = placeOf(c.symbol, c.sic, c.name), abroad = built.currency !== undefined && built.currency !== "USD";
   const company: Company = {
     symbol: c.symbol, name, exchange: c.exchange, industry, cik: c.cik, aliases: c.aliases, shares: built.shares, annual, quarterly, ttm,
     sector, country: countryOf(submission, form), form,
     ...(abroad && { currency: built.currency, ...(built.usdRate ? { usdRate: built.usdRate } : {}) }), ...(built.adrRatio !== undefined && { adrRatio: built.adrRatio }),
-    ...(built.notes?.length && { notes: built.notes }), ...(bare && { bare }),
+    ...(built.notes?.length && { notes: built.notes }), ...(bare && { bare }), ...(recent && { recent }),
   };
   // Until its first yearly report, a new company has only its quarters.
   if (!bare && annual.ends.length === 1 && ["revenue", "netIncome", "operatingCashFlow"].every((k) => (annual.rows[k]?.[0] ?? null) === null) && quarterly.ends.length) company.young = true;
-  const out = computeMetrics({ annual, quarterly, ttm, shares: built.shares, sector, isBank: bank, usdRate: abroad ? built.usdRate : 1, adrRatio: built.adrRatio, rebased: built.rebased, grew: built.grew, merged, issued, ...prices, market, today });
+  const out = computeMetrics({ annual, quarterly, ttm, shares: built.shares, sector, isBank: bank, usdRate: abroad ? built.usdRate : 1, adrRatio: built.adrRatio, rebased: built.rebased, grew: built.grew, recent: recent ?? undefined, merged, issued, ...prices, market, today });
   // Many ordinary companies file interest earned less interest paid under the name a bank uses for its main income.
   if (sector !== "Financials" && sector !== "Real Estate") for (const t of [annual, quarterly, ttm]) { delete t.rows.netInterestIncome; delete t.rows.nonInterestIncome; }
   // A bank's interest income is what it kept plus what it paid. The line found for it is often one part only (JPMorgan: $28 billion of $193 billion).

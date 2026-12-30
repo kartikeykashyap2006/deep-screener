@@ -81,6 +81,7 @@ All charts, from candles to the heat map, are drawn as SVG by the project's own 
 | FINRA | Shares sold short, since 2021 | Twice a month |
 | Nasdaq | Share counts, as a cross-check | Each scheduled update |
 | Yahoo Finance | Price history, dividends, splits, exchange rates | Each scheduled update |
+| Yahoo Finance | Recent quarters of foreign companies | Once a week |
 | Yahoo Finance | Charts, headlines, backup prices | Live |
 | Finnhub (optional free key) | Prices, earnings dates, analyst ratings, more news | Live |
 
@@ -164,7 +165,7 @@ For the automatic updates, add three repository secrets in GitHub: `SEC_CONTACT`
 
 - Machine-readable SEC data starts around 2009, with comparison years back to about 2007. Younger companies have less.
 - Not every company reports every line, so some measures are blank for some companies.
-- Most foreign companies report once or twice a year, so they have no quarterly view.
+- Most foreign companies give the SEC figures only once or twice a year, so their statements have no quarterly view. Their P/E, P/S and Earnings page use the latest quarters from Yahoo Finance, but only when its yearly profit is within 3% of the one in the company's own report.
 - Prices in the screener are from the last update. Company pages show live prices.
 - Price alerts are checked only while the app is open.
 - Price data is for personal use, so everything sits behind a login. Accounts are meant for a few people you know, not for the public.

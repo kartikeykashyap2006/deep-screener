@@ -49,6 +49,7 @@ export function Race({ symbols, slots, range, onRange }: { symbols: string[]; sl
             </>;
           }} />
       ) : waiting ? <div className="plot" /> : failed.length === symbols.length ? null : <p className="notice">No price history to compare in this range.</p>}
+      {view && (at === "1D" || at === "5D") && <p className="dim small">Times on the chart are New York time.</p>}
       {view?.late && <p className="dim small">Starts {label(view.t[0], true)}, the first date with a price for {view.late}.</p>}
     </section>
   );

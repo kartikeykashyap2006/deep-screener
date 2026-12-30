@@ -94,6 +94,7 @@ function Holdings({ fund, name, nameOf }: { fund: EtfFile; name: (symbol?: strin
   );
 }
 
+const monthOf = (month: string) => new Date(`${month}-15`).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
 export default function EtfPage({ symbol }: { symbol: string }) {
   const { data: list } = useJson<EtfEntry[]>("/data/etfs.json", 3600_000), { data: fund, error, retry } = useJson<EtfFile>(`/data/etfs/${symbol}.json`, 3600_000);
   const { data: companies } = useJson<IndexEntry[]>("/data/index.json"), { data: screener } = useScreener(), { quote, error: quoteError } = useQuote(symbol);
@@ -125,7 +126,7 @@ export default function EtfPage({ symbol }: { symbol: string }) {
     ["Kind", fund.category ?? NONE],
     ["Run by", fund.issuer ? <Link to={`/etfs?issuer=${encodeURIComponent(fund.issuer)}`}>{fund.issuer}</Link> : NONE],
     ["Holdings", fund.holdings?.toLocaleString("en-US") ?? NONE],
-    [<Term help="Everything it paid out over 12 months, up to its latest payment, as a share of the price. One-off payouts count too, so an unusually high figure may not repeat.">Yield</Term>, fund.payoutsMissing ? <>{NONE}<small className="dim"> it has paid before, but our price source lists nothing for the last year. If payouts are missing, its returns look too low</small></> : fund.dividendYield === 0 ? "Pays nothing" : (fund.dividendYield ?? 0) > 0.5 ? <>{percent(fund.dividendYield, 0)}<small className="dim"> unusually high: often investors' own money handed back while the price falls</small></> : percent(fund.dividendYield)],
+    [<Term help="Everything it paid out over 12 months, up to its latest payment, as a share of the price. One-off payouts count too, so an unusually high figure may not repeat.">Yield</Term>, fund.payoutsMissing ? <>{NONE}<small className="dim"> it has paid before, but our price source lists nothing for the last year. If payouts are missing, its returns look too low</small></> : fund.dividendYield === 0 ? "Pays nothing" : (fund.dividendYield ?? 0) > 0.5 ? <>{percent(fund.dividendYield, 0)}<small className="dim"> unusually high: often investors' own money handed back while the price falls</small></> : <>{percent(fund.dividendYield)}{fund.payoutLate && <small className="dim"> the payout due in {monthOf(fund.payoutLate)} isn't in our price source yet, so the returns below look a little too low</small>}</>],
     [<Term help="Counts distributions as put back into the fund. Past returns say little about future ones.">Return, 1 year</Term>, <Change value={fund.return1Y} digits={1} />],
     [<Term help="Average a year, counting distributions as put back into the fund.">Return, 5 years</Term>, fund.return5Y === null ? NONE : <><Change value={fund.return5Y} digits={1} /> a year</>],
     ...(fund.bonds ? [

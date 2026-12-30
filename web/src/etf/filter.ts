@@ -29,6 +29,8 @@ export function readView(p: URLSearchParams): View {
   const of = (k: string, list: readonly (readonly [string, string])[]) => (list.some(([v]) => v === p.get(k)) ? p.get(k)! : "");
   return { q: p.get("q") ?? "", kind: GROUPS.some(([g, kinds]) => g === p.get("kind") || kinds.includes(p.get("kind") ?? "")) ? p.get("kind")! : "", issuer: p.get("issuer") ?? "", assets: of("assets", MIN_ASSETS), yield: of("yield", MIN_YIELD), ret: of("ret", MIN_RETURN), sort, desc: dir ? dir === "desc" : sort !== "symbol" };
 }
+/** Choices in a link that don't exist here. */
+export const unknownIn = (p: URLSearchParams): string[] => { const v = readView(p); return [...p].filter(([k, x]) => x && (k === "sort" ? v.sort !== x : k === "dir" ? !["asc", "desc"].includes(x) : !(k in v) || (v as unknown as Record<string, unknown>)[k] !== x)).map(([k, x]) => `${k}=${x}`.slice(0, 60)); };
 export function viewUrl(v: View): string {
   const p = new URLSearchParams();
   for (const k of ["q", "kind", "issuer", "assets", "yield", "ret"] as const) if (v[k]) p.set(k, v[k]);

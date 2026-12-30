@@ -34,12 +34,14 @@ export default function Filings({ company }: { company: Company; price?: number 
 
   const main = (g: string) => g !== "insider" && g !== "other", pick = (g: string) => rows.filter((r) => g === "all" || (g === "main" ? main(r.group) : r.group === g));
   const chips = ([["main", "Main reports"], ...GROUPS.map(([k, n]) => [k, n]), ["other", "Other"], ["all", "All"]] as [string, string][]).map(([k, n]) => [k, n, pick(k).length] as const).filter(([, , n]) => n);
-  const list = pick(group);
+  const list = pick(group), first = rows.at(-1)!.date, short = Date.parse(first) - Date.parse(company.annual.ends[0] ?? first) > 2 * 365 * 864e5; // it has figures from well before the list begins
+  const older = (form: string) => `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${company.cik}&type=${form}&count=40`;
   return (
     <div className="lv">
       <section>
         <h2>Filings</h2>
         <p className="dim">Official documents {company.name} has sent to the US regulator (SEC). Each opens on sec.gov.</p>
+        {short && <p className="dim small">{company.name} files so many documents that the SEC's list for us only goes back to {date(first)}. Older reports are on sec.gov: <a href={older(company.form ?? "10-K")} target="_blank" rel="noopener noreferrer">yearly reports</a>{(company.form ?? "10-K") === "10-K" && <>, <a href={older("10-Q")} target="_blank" rel="noopener noreferrer">quarterly reports</a></>}.</p>}
         <div className="lv-chips" role="group" aria-label="Kind of filing">{chips.map(([k, n, count]) => <button key={k} type="button" aria-pressed={k === group} onClick={() => { setGroup(k); setMax(50); }}>{n} <span className="dim">{count}</span></button>)}</div>
         <ul className="lv-list">
           {list.slice(0, max).map((f) => (

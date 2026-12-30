@@ -1,5 +1,5 @@
 // Works out every number in shared/metrics.ts for one company. Pure functions: no files, no clock.
-import type { Table, Value } from "../shared/types.ts";
+import type { Recent, Table, Value } from "../shared/types.ts";
 
 export type Bar = { date: string; close: number };
 export type DayBar = Bar & { high: number; low: number; volume: number };
@@ -8,6 +8,8 @@ export type Input = {
   annual: Table; quarterly: Table; ttm: Table; shares: Value; sector: string; isBank?: boolean; rebased?: number;
   /** Growth of the last 12 months over the 12 before, for companies without quarters. */
   grew?: Record<string, number>;
+  /** Newer quarters than the statements have, for the price ratios. */
+  recent?: Recent;
   /** A merger since the latest report moved the share count, so its sales, profit and equity belong to fewer shares. */
   merged?: boolean;
   /** Shares were issued since the latest report: today's count is higher for a reason. */
@@ -24,6 +26,11 @@ export type Input = {
 export type Output = { values: Record<string, Value>; series: Record<string, Value[]>; notes: string[]; worked?: { totalDebt: Value; ebit: Value; ebitda: Value } };
 
 const DAY = 86400e3;
+/** Profit per share and sales over the latest four quarters. */
+export function lastFour(r: Recent): { end: string; eps: number; revenue: Value } {
+  const sum = (l: Value[]) => l.slice(-4).reduce<number>((a, b) => a + b!, 0);
+  return { end: r.ends.at(-1)!, eps: sum(r.eps), revenue: r.revenue ? sum(r.revenue) : null };
+}
 const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / DAY;
 const known = (v: Value | undefined): v is number => v != null && Number.isFinite(v);
 export const divide = (a: Value | undefined, b: Value | undefined): Value => (known(a) && known(b) && b > 0 ? a / b : null);
@@ -363,14 +370,16 @@ export function computeMetrics(x: Input): Output {
   epsNow ??= implied;
   // Worked out from the profit before a merger and the shares after it, it would be too small.
   const mixed = x.merged && epsNow === implied;
-  const epsUsd = perListed(epsNow);
-  v.pe = (known(profitNow) && profitNow < 0) || notes.includes(ODD_VALUE) ? null : divide(price, epsUsd);
+  // The last four quarters when they are newer than the statements, unless the statements' own profit per share is in doubt.
+  const newer = x.recent && !notes.includes("EPS does not match profit") ? lastFour(x.recent) : null;
+  const epsUsd = perListed(newer?.eps ?? epsNow);
+  v.pe = (newer ? newer.eps < 0 : known(profitNow) && profitNow < 0) || notes.includes(ODD_VALUE) ? null : divide(price, epsUsd);
   // Five years of profit for one share's price, or ten thousand years' worth: the inputs don't belong together.
   const unfit = mixed || notes.includes(ODD_VALUE) || (known(v.pe) && v.pe > 0 && (v.pe < 0.2 || v.pe > 1e4));
   if (unfit) v.pe = null;
   // Ratios this large only say that sales or equity are next to nothing, or filed in the wrong unit.
   const upTo = (n: Value, max: number): Value => (known(n) && n <= max ? n : null);
-  v.ps = upTo(divide(cap, v.revenue), 5000); v.pb = upTo(divide(cap, v.equity), 1000); v.pfcf = divide(cap, v.freeCashFlow);
+  v.ps = upTo(divide(cap, newer?.revenue ? usd(newer.revenue) : v.revenue), 5000); v.pb = upTo(divide(cap, v.equity), 1000); v.pfcf = divide(cap, v.freeCashFlow);
   v.evEbitda = known(ev) && ev > 0 ? divide(ev, v.ebitda) : null; v.evSales = known(ev) && ev > 0 ? divide(ev, v.revenue) : null;
   v.earningsYield = unfit ? null : known(epsUsd) && known(price) && price > 0 ? epsUsd / price : divide(v.netIncome, cap); v.fcfYield = divide(v.freeCashFlow, cap);
   const usual = (list: Value[], now: Value): Value => { const past = list.slice(0, 10).filter(known); return known(now) && past.length >= 6 ? now / median(past) - 1 : null; };

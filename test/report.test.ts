@@ -2,18 +2,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { plainFundName } from "../pipeline/etf-classify.ts";
+import { readRecent } from "../pipeline/recent.ts";
+import { lastFour } from "../pipeline/metrics.ts";
+import { unknownIn } from "../web/src/screens.ts";
 import { matcher, readPrices } from "../pipeline/etf-build.ts";
 import { insiderSummary, settle, type Deal } from "../pipeline/insiders.ts";
 import { usualPayout } from "../pipeline/metrics.ts";
 import { daysMissed, isTradingDay, openDay } from "../shared/days.ts";
-import type { EarningsEvent, Table, UserData } from "../shared/types.ts";
+import type { Company, EarningsEvent, Table, UserData } from "../shared/types.ts";
 import { mergeReports, toEvents } from "../worker/finnhub.ts";
 import { toFilings } from "../worker/sec.ts";
-import { step } from "../web/src/format.ts";
+import { buyers, step } from "../web/src/format.ts";
 import { habit, nextExpected, nextResults } from "../web/src/market/dates.ts";
 import { mentions, slips } from "../web/src/market/match.ts";
 import { inDollars } from "../web/src/market/reports.ts";
 import { isKnown } from "../web/src/screens.ts";
+import { quartersOf, today } from "../web/src/stock/calc.ts";
 import { moves } from "../web/src/stock/checks.ts";
 import { landed } from "../web/src/storeMerge.ts";
 
@@ -123,4 +127,39 @@ test("one seller found in two sources is one person", () => {
   const deal = (owner: string, date: string): Deal => ({ cik: 1, date, filed: date, owner, name: "A", role: "Director", far: false, buy: false, shares: 100, value: 1000, planned: false, accn: date, fix: false });
   const own = insiderSummary(settle([deal("1214156", "2026-04-01"), deal("0001214156", "2026-10-01")]), "2026-12-30");
   assert.deepEqual(own.years?.sellers, [1]);
+});
+
+const yearly = { labels: ["FY 2025"], ends: ["2025-12-31"], rows: { revenue: [400], netIncome: [100], epsDiluted: [10] } };
+const line = (type: string, points: [string, number][], currencyCode = "TWD") => ({ meta: { type: [type] }, [type]: points.map(([asOfDate, raw]) => ({ asOfDate, currencyCode, reportedValue: { raw } })) });
+const yahooQuarters = (year = 100, currency = "TWD") => ({ timeseries: { result: [
+  line("annualNetIncome", [["2025-12-31", year]], currency), line("annualOperatingRevenue", [["2025-12-31", 400]], currency),
+  line("quarterlyNetIncome", [["2025-09-30", 26], ["2025-12-31", 30], ["2026-03-31", 35], ["2026-06-30", 40], ["2026-09-30", 45]], currency),
+  line("quarterlyOperatingRevenue", [["2025-09-30", 100], ["2025-12-31", 110], ["2026-03-31", 120], ["2026-06-30", 130], ["2026-09-30", 140]], currency),
+] } });
+test("a foreign company's newer quarters count only when they fit its own report", () => {
+  const r = readRecent(yahooQuarters(), yearly, "2025-12-31", "TWD", 10)!;
+  assert.deepEqual(r.ends.length, 5); assert.deepEqual(lastFour(r), { end: "2026-09-30", eps: 15, revenue: 500 });
+  assert.equal(readRecent(yahooQuarters(130), yearly, "2025-12-31", "TWD", 10), null, "another yearly profit");
+  assert.equal(readRecent(yahooQuarters(100, "USD"), yearly, "2025-12-31", "TWD", 10), null, "another currency");
+  assert.equal(readRecent(yahooQuarters(), yearly, "2026-09-30", "TWD", 10), null, "nothing newer");
+  assert.equal(readRecent(yahooQuarters(), yearly, "2025-12-31", "TWD", 90), null, "another kind of share");
+  const gap = yahooQuarters(); (gap.timeseries.result[2] as any).quarterlyNetIncome.splice(2, 1);
+  assert.equal(readRecent(gap, yearly, "2025-12-31", "TWD", 10), null, "a quarter is missing");
+  assert.deepEqual(quartersOf({ ends: ["2026-03-31", "2026-06-30", "2026-10-03"], netIncome: [1, 1, 1], eps: [1, 1, 1] }).labels, ["Q1 2026", "Q2 2026", "Q3 2026"]);
+});
+test("a link says which filters it lost", () => {
+  assert.deepEqual(unknownIn(new URLSearchParams("pe=..20&foo=1..2&marketCap=abc&sector=Technology&sort=pe&view=mine")), ["foo=1..2", "marketCap=abc"]);
+});
+test("a fund and a person aren't counted as the same thing", () => {
+  assert.equal(buyers(2, 1), "2 people and 1 fund or large owner"); assert.equal(buyers(0, 2), "2 funds or large owners"); assert.equal(buyers(1, 0), "1 person");
+});
+
+test("the stock page uses the newer quarters for P/E, P/S and the payout ratio, and leaves the rest alone", () => {
+  const table = (rows: Record<string, number[]>, end = "2025-12-31") => ({ labels: ["FY 2025"], ends: [end], rows });
+  const rows = { revenue: [400], netIncome: [100], epsDiluted: [10], sharesDiluted: [10], equity: [500] };
+  const c = { symbol: "X", shares: 10, annual: table(rows), ttm: table(rows), quarterly: { labels: [], ends: [], rows: {} } } as unknown as Company;
+  const recent = { ends: ["2026-03-31", "2026-06-30", "2026-09-30", "2026-12-31"], netIncome: [50, 50, 50, 50], eps: [5, 5, 5, 5], revenue: [200, 200, 200, 200] };
+  const before = today(c, 100, 4), after = today({ ...c, recent }, 100, 4);
+  assert.deepEqual([before.pe, before.ps, before.payout], [10, 2.5, 0.4]);
+  assert.deepEqual([after.pe, after.ps, after.payout, after.eps, after.roe], [5, 1.25, 0.2, 10, before.roe]);
 });

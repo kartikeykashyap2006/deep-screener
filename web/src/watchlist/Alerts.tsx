@@ -34,14 +34,35 @@ export function AlertForm({ symbol, price }: { symbol: string; price?: number })
   );
 }
 
+/** Changes the price of an alert. It counts as a new one, so it can be reached again. */
+function EditAlert({ alert, price, close }: { alert: Alert; price?: number; close: () => void }) {
+  const was = alert.above ?? alert.below!, [text, setText] = useState(String(was)), level = amount(text) ?? 0, { alerts } = useUser();
+  const rising = price === undefined ? null : level > price, there = alerts.some((a) => a.id !== alert.id && a.symbol === alert.symbol && (rising ? a.above : a.below) === level);
+  const ready = level >= 0.0001 && rising !== null && level !== price && !there;
+  return (
+    <form className="wl-alert-form" onSubmit={(e) => {
+      e.preventDefault();
+      if (!ready) return;
+      if (level !== was) saveUser((d) => ({ alerts: d.alerts.map((a) => (a.id === alert.id ? { ...a, id: newId(), above: rising ? level : null, below: rising ? null : level } : a)) }));
+      close();
+    }}>
+      <label>New price for {alert.symbol}<input autoFocus inputMode="decimal" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} /></label>
+      <div className="wl-alert-do"><button disabled={!ready}>Save</button><button type="button" className="quiet" onClick={close}>Cancel</button></div>
+      <span className="dim small" role="status">{rising === null ? "Waiting for today's price." : there ? "You already have that alert." : level === price ? "That's the price now." : ready ? `You'll see a note when it ${rising ? "rises" : "falls"} to ${usd(level)}.` : "Write the price as a plain number, such as 150.25."}</span>
+    </form>
+  );
+}
+
 export function AlertRow({ alert, price }: { alert: Alert; price?: number }) {
-  const hit = useHits()[alert.id];
+  const hit = useHits()[alert.id], [editing, setEditing] = useState(false);
   const renew = () => saveUser((d) => ({ alerts: d.alerts.map((a) => (a.id === alert.id ? { ...a, id: newId() } : a)) }));
+  if (editing) return <li><EditAlert alert={alert} price={price} close={() => setEditing(false)} /></li>;
   return (
     <li className="wl-alert">
-      <span>When it {words(alert)}{hit && <span className="dim"> · Reached at {usd(hit.price)}, {when(hit.at)}</span>}</span>
+      <span>When it {words(alert)}{hit && <span className="dim"> · Reached at {usd(hit.price)}, {when(hit.at)} your time</span>}</span>
       {/* Watching again only makes sense once the price is back on the other side. */}
       {hit && price !== undefined && !reached(alert, price) && <button type="button" onClick={renew}>Watch again</button>}
+      <button type="button" className="quiet" aria-label={`Change the ${alert.symbol} alert`} onClick={() => setEditing(true)}>Edit</button>
       <button type="button" className="quiet" aria-label={`Delete the ${alert.symbol} alert`} onClick={() => { saveUser((d) => ({ alerts: d.alerts.filter((a) => a.id !== alert.id) })); tell(`${alert.symbol} alert deleted.`, () => saveUser((d) => (d.alerts.some((a) => a.id === alert.id) ? {} : { alerts: [...d.alerts, alert] }))); }}>Delete</button>
     </li>
   );

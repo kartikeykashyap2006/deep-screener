@@ -36,7 +36,15 @@ const TOP = 10, BOTTOM = 26, GAP = 26, PANEL = 64;
 export function Plot(props: Props) {
   const { count, lines, label, axis, readout, format, candles, panels = [], marks = [], area, reference = null, log = false, named, dots, loading, hint } = props;
   const [box, width] = useWidth<HTMLDivElement>(), fill = useId();
-  const right = named ? 62 : 58, w = Math.max(10, width - right), band = !!candles || panels.some((p) => p.kind === "bars");
+  // Named lines end in their names on the right, so their scale stands on the left, clear of the lines.
+  const left = useMemo(() => {
+    if (!named) return 0;
+    let low = 0, high = 0;
+    for (const l of lines) for (const v of l.values) if (v !== null) { if (v < low) low = v; if (v > high) high = v; }
+    const write = format ?? plain(high - low);
+    return 12 + 7 * Math.max(write(low).length, write(high).length);
+  }, [named, lines, format]);
+  const right = named ? 62 : 58, w = Math.max(10, width - left - right), band = !!candles || panels.some((p) => p.kind === "bars");
   const main = (props.height ?? (width < 520 ? 260 : 340)) - TOP - BOTTOM, height = TOP + main + panels.length * (GAP + PANEL) + BOTTOM;
   const { at, anchor, x, handlers } = useReader(count, w, band);
   const gap = at !== null && anchor !== null && at !== anchor ? { from: Math.min(at, anchor), to: Math.max(at, anchor) } : null;
@@ -81,7 +89,7 @@ export function Plot(props: Props) {
               {l.values.map((v, i) => v !== null && (dots || (l.values[i - 1] ?? null) === null && (l.values[i + 1] ?? null) === null) && <circle key={i} className="ch-dot" cx={x(i)} cy={y(v)} r={dots ? 3 : 2} />)}
             </g>
           ))}
-          {grid.map((v) => <text key={v} className={named ? "ch-inside" : undefined} x={named ? 0 : w + 8} y={y(v) + (named ? -4 : 4)}>{write(v)}</text>)}
+          {grid.map((v) => <text key={v} x={named ? -8 : w + 8} y={y(v) + 4} textAnchor={named ? "end" : undefined}>{write(v)}</text>)}
           {ends.map((e, k) => <g key={e.line.id} className={e.line.color}><circle className="ch-dot" cx={w + 9} cy={placed[k]} r={4} /><text className="ch-name" x={w + 17} y={placed[k] + 4}>{e.line.name}</text></g>)}
           {marks.map((m) => <g key={m.at}><circle className="ch-mark" cx={x(m.at)} cy={TOP + main - 8} r={marks.length > w / 18 ? 2.5 : 7} />{marks.length <= w / 18 && <text className="ch-mark-text" x={x(m.at)} y={TOP + main - 4.5} textAnchor="middle">{m.text}</text>}</g>)}
           {panels.map((p, k) => (
@@ -116,7 +124,7 @@ export function Plot(props: Props) {
       <div className="ch-readout" aria-live="polite">{readout(at, gap)}</div>
       {hint !== "" && <p className="dim small ch-hint">{hint ?? <><span className="with-mouse">Press and drag to compare two dates.</span><span className="with-touch">Use two fingers to compare two dates.</span></>}</p>}
       {width > 0 && (
-        <svg width={width} height={height} tabIndex={0} role="img" aria-label={`${label} Use the arrow keys to read values and hold Shift to compare two dates.`} {...handlers}>
+        <svg width={width - left} height={height} style={left ? { marginLeft: left, overflow: "visible" } : undefined} tabIndex={0} role="img" aria-label={`${label} Use the arrow keys to read values and hold Shift to compare two dates.`} {...handlers}>
           {still}
           {gap && <rect className={rose ? "span-up" : "span-down"} x={x(gap.from)} y={TOP} width={x(gap.to) - x(gap.from)} height={height - BOTTOM - TOP} />}
           {anchor !== null && cross(anchor, "pinned")}
