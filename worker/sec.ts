@@ -45,10 +45,11 @@ export const INSIDER = new Set(["3", "4", "5", "144"]);
 export function toFilings(cik: number, j: any): FilingRow[] {
   const r = j?.filings?.recent, out: FilingRow[] = [];
   if (!Array.isArray(r?.form)) throw new Plain("unreadable answer");
-  let insider = 0, other = 0;
+  // Banks file dozens of offers a day, which would push out their yearly and quarterly reports.
+  let insider = 0, offers = 0, other = 0;
   for (let i = 0; i < r.form.length; i++) {
     const form = String(r.form[i]), id = String(r.accessionNumber[i]), file = String(r.primaryDocument?.[i] ?? "");
-    if (INSIDER.has(form.replace("/A", "")) ? ++insider > 400 : ++other > 400) continue;
+    if (INSIDER.has(form.replace("/A", "")) ? ++insider > 400 : /^(424B|FWP|POS AM|S-3|F-3|N-)/.test(form) ? ++offers > 60 : ++other > 400) continue;
     if (!/^\d{10}-\d\d-\d{6}$/.test(id)) continue;
     const folder = `https://www.sec.gov/Archives/edgar/data/${cik}/${id.replaceAll("-", "")}`, items = String(r.items?.[i] ?? "");
     out.push({

@@ -1,6 +1,6 @@
 // Estimated results dates, for when there's no source of confirmed ones.
 import { useMemo } from "react";
-import type { ScreenerData, UserData } from "../../../shared/types.ts";
+import type { EarningsEvent, ScreenerData, UserData } from "../../../shared/types.ts";
 import { valueOf } from "../screenerData.ts";
 import { estimateReport, nextExpected, usualWait } from "./dates.ts";
 
@@ -16,4 +16,10 @@ export function useExpected(data: ScreenerData | undefined, now: string, active 
     const guess = estimateReport(data.updated[i], now, usualWait(cap));
     return guess ? [{ ...about, ...guess }] : [];
   }).sort((a, b) => (b.cap ?? 0) - (a.cap ?? 0)), [data, now, active]);
+}
+
+/** Some listings give a foreign company's figures in its own money (Kaspi: $1.23 trillion). A quarter above a whole year's sales in dollars is one of those, so its amounts are left out. */
+export function inDollars<T extends EarningsEvent>(e: T, yearly: number | null): T {
+  const most = Math.max(e.revenueEstimate ?? 0, e.revenueActual ?? 0);
+  return yearly !== null && most > 1e8 && most > yearly ? { ...e, revenueEstimate: null, revenueActual: null, epsEstimate: null, epsActual: null } : e;
 }

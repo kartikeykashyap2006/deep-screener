@@ -33,6 +33,8 @@ export function RangeEditor({ data, filter, onChange }: { data: ScreenerData; fi
   const bars = useMemo(() => histogram(values, m.kind), [data, m.id]);
   const read = (l: string, h: string, how: Mode) => {
     const min = how === "under" ? null : parseAmount(l, m.kind), max = how === "over" ? null : parseAmount(h, m.kind), ok = (v: Value) => (Number.isNaN(v) ? null : v);
+    // "13 to abc" isn't "over 13": nothing can be applied until both read as numbers.
+    if (Number.isNaN(min) || Number.isNaN(max)) return onChange({ type: "range", id: m.id, min: null, max: null });
     const a = ok(min), b = ok(max), swap = a !== null && b !== null && a > b;
     onChange({ type: "range", id: m.id, min: swap ? b : a, max: swap ? a : b });
   };
@@ -144,7 +146,9 @@ export function YearsEditor({ data, filter: f, onChange, histories, failed, retr
   };
   const setSeries = (id: string) => { const keep = verb === "positive" && !signed(id) ? "above" : verb; if (keep === "above" || keep === "below" || keep !== verb) setVerb(keep, id); else onChange({ ...f, id }); };
   const setOf = (of: number) => onChange({ ...f, of, atLeast: f.atLeast === f.of ? of : f.atLeast === almost(f.of) ? almost(of) : f.atLeast === most(f.of) ? most(of) : Math.min(of, f.atLeast) });
-  const setThan = (t: string) => { setText(t); const v = parseAmount(t, kind); if (v !== null && !Number.isNaN(v)) onChange({ ...f, than: verb === "kept" ? 0 - Math.abs(v) : verb === "grewBy" ? Math.abs(v) : v }); };
+  const setThan = (t: string) => { setText(t); const v = parseAmount(t, kind); 
+    // "Grew by at least -5%" is allowed and means it never fell by more than that. Without a readable number there's nothing to apply.
+    onChange({ ...f, than: v === null || Number.isNaN(v) ? NaN : verb === "kept" ? 0 - Math.abs(v) : v }); };
   const strict = custom ? "custom" : f.atLeast === f.of ? "every" : f.atLeast === almost(f.of) ? "almost" : f.atLeast === most(f.of) ? "most" : "custom";
   const pick = (k: string) => { setCustom(k === "custom"); if (k !== "custom") onChange({ ...f, atLeast: k === "every" ? f.of : k === "almost" ? almost(f.of) : most(f.of) }); };
   const moves = f.test === "grew" || f.test === "fell", need = f.of + (moves ? 1 : 0);

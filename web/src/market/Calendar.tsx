@@ -7,8 +7,9 @@ import { indexOf, useScreener, valueOf } from "../screenerData.ts";
 import { useUser } from "../store.ts";
 import { Failed, Loading, Segments, Star, Term } from "../ui.tsx";
 import { useSource } from "./api.ts";
-import { addDays, currentWeek, dayName, isDate, monday, today } from "./dates.ts";
-import { LARGE, useExpected, watchedIn } from "./reports.ts";
+import { isTradingDay } from "../../../shared/days.ts";
+import { addDays, currentWeek, dayName, habit, isDate, monday, today } from "./dates.ts";
+import { inDollars, LARGE, useExpected, watchedIn } from "./reports.ts";
 import "./calendar.css";
 
 type Show = "mine" | "large" | "all";
@@ -49,7 +50,7 @@ function Confirmed({ events, data, week, first, now, keep, setWeek, source }: { 
       const i = data ? indexOf(data, e.symbol) : -1, cap = data && i >= 0 ? valueOf(data, "marketCap", i) : null;
       if (e.date < week || e.date > addDays(week, 6) || !keep(e.symbol, cap)) continue;
       const list = days.get(e.date) ?? [];
-      list.push({ ...e, cap, known: !data || i >= 0, label: (data && i >= 0 ? data.name[i] : e.name) ?? "" });
+      list.push({ ...inDollars(e, data && i >= 0 ? valueOf(data, "revenue", i) : null), when: habit(data?.results?.[i], e.date) || e.when, cap, known: !data || i >= 0, label: (data && i >= 0 ? data.name[i] : e.name) ?? "" });
       days.set(e.date, list);
     }
     for (const list of days.values()) list.sort((a, b) => (b.cap ?? -1) - (a.cap ?? -1) || a.symbol.localeCompare(b.symbol));
@@ -61,7 +62,7 @@ function Confirmed({ events, data, week, first, now, keep, setWeek, source }: { 
     <>
       <WeekButtons week={week} first={first} setWeek={setWeek} />
       <div className="cal-strip" role="group" aria-label="Days">
-        {days.map((d) => <button key={d} type="button" aria-pressed={picked === d} className={d === now ? "cal-now" : ""} onClick={() => setPicked(picked === d ? null : d)}><span>{dayName(d, "short")}</span><b>{byDay.get(d)?.length ?? 0}</b><small>{d === now ? "today" : "reports"}</small></button>)}
+        {days.map((d) => <button key={d} type="button" aria-pressed={picked === d} className={d === now ? "cal-now" : ""} onClick={() => setPicked(picked === d ? null : d)}><span>{dayName(d, "short")}</span><b>{byDay.get(d)?.length ?? 0}</b><small>{!isTradingDay(d) ? "closed" : d === now ? "today" : byDay.get(d)?.length === 1 ? "report" : "reports"}</small></button>)}
       </div>
       {!shown.some((d) => byDay.has(d)) && <p className="notice">{picked ? "No reports on this day" : "No reports this week"} for the companies you're showing.</p>}
       {shown.filter((d) => byDay.has(d)).map((d) => <Day key={d} day={d} list={byDay.get(d)!} />)}
@@ -87,7 +88,7 @@ function Day({ day, list }: { day: string; list: Listed[] }) {
   let left = more;
   return (
     <section className="cal-day">
-      <h2>{dayName(day)}</h2>
+      <h2>{dayName(day)}{!isTradingDay(day) && <span className="dim"> · US market closed</span>}</h2>
       {PARTS.map(([when, title]) => {
         const all = list.filter((e) => (e.when ?? "") === when), part = all.slice(0, Math.max(0, left));
         left -= part.length;

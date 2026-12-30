@@ -31,6 +31,22 @@ function holidays(y: number): Set<number> {
 }
 const isOpen = (t: number) => weekday(t) % 6 !== 0 && !RARE.has(t) && !holidays(new Date(t).getUTCFullYear()).has(t);
 
+const DAYS = /^\d{4}-\d\d-\d\d$/, ms = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+/** Whether New York trades on a day such as "2027-01-18". */
+export const isTradingDay = (iso: string) => DAYS.test(iso) && isOpen(ms(iso));
+/** The day itself, or the next one the market is open. */
+export function openDay(iso: string): string {
+  let t = ms(iso);
+  for (let i = 0; i < 10 && !isOpen(t); i++) t += DAY;
+  return new Date(t).toISOString().slice(0, 10);
+}
+/** Trading days after the first day and before the second. */
+export function daysMissed(from: string, to: string): number {
+  let n = 0;
+  for (let t = ms(from) + DAY; t < ms(to) && n < 400; t += DAY) if (isOpen(t)) n++;
+  return n;
+}
+
 /** Yahoo stamps a week or month at its start, but gives its closing price. This is when that close was, in seconds, never later than `last`. */
 export function closeOf(start: number, step: "1wk" | "1mo", last = Infinity): number {
   // Bars begin at midnight in New York, so a few hours later is safely the same date everywhere it matters.

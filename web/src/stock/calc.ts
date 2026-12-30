@@ -1,5 +1,5 @@
 // The sums behind the stock page. No React in here, so every rule can be tested.
-import { cagr, dividendYears, regularDividends, streak } from "../../../pipeline/metrics.ts";
+import { cagr, dividendYears, regularDividends, streak, usualPayout } from "../../../pipeline/metrics.ts";
 import type { Company, Table, Value } from "../../../shared/types.ts";
 
 export const DAY = 86400e3;
@@ -224,7 +224,7 @@ export function today(c: Company, price?: number, paid: Value = null): Now {
     roe: equity === null || equity <= 0 || (old !== null && old <= 0) ? null : ratio(t("netIncome"), old === null ? equity : (equity + old) / 2),
     debtToEquity: ratio(debt, equity), netDebtToEbitda: debt === null || cash === null ? null : ratio(debt - cash, t("ebitda")),
     interestCover: ratio(t("ebit") ?? t("operatingIncome"), t("interestExpense")), currentRatio: ratio(t("currentAssets"), t("currentLiabilities")),
-    dividendYield: price && paid ? paid / price : null, payout: paid ? ratio(paid, eps ?? ratio(t("netIncome"), c.shares)) : null, fcfPayout: ratio(t("dividendsPaid"), t("freeCashFlow")),
+    dividendYield: price && paid ? paid / price : null, payout: paid ? ratio(paid, eps ?? ratio(t("netIncome"), c.shares)) : null, fcfPayout: ratio(usualPayout(t("dividendsPaid"), c.annual.rows.dividendsPaid?.at(-1) ?? null, c.adrRatio === undefined ? paid : null, c.shares), t("freeCashFlow")),
   };
 }
 

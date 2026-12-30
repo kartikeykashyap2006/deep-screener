@@ -19,6 +19,8 @@ export const percent = (v: Value | undefined, digits = 2, plus = false) => {
   const text = fixed(v * 100, digits);
   return `${plus && v > 0 && !nil(text) ? "+" : ""}${text}%`;
 };
+/** A rise or fall beside a chart: whole per cents, and decimals only for steps smaller than that. */
+export const step = (v: number) => percent(v, [0, 1].find((d) => Math.abs(v * 100 - Number((v * 100).toFixed(d))) < 1e-6) ?? 2, true);
 /** A share of a whole. A small one says so instead of "0.0%", which reads as none. */
 export const portion = (v: Value | undefined) => (v != null && v > 0 && v < 0.0005 ? "<0.1%" : percent(v, 1));
 export const date = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });

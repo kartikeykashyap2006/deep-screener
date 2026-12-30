@@ -5,8 +5,8 @@ name: Update data and site
 on:
   schedule:
     # In UTC, after the US market has closed. Off the full hour, when GitHub is less busy.
-    - cron: "37 22 * * 2,4"
-    - cron: "37 13 * * 6" # Saturdays include the funds, which takes longer
+    - cron: "37 22 * * 1-4"
+    - cron: "37 13 * * 6" # Friday's close, and the funds, which take longer
   workflow_dispatch:
     inputs:
       funds:
@@ -74,6 +74,8 @@ jobs:
         env:
           SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
           MAX_MINUTES: "310"
+          # GitHub can start hours late, so two daily runs may be less than 20 hours apart. Prices have to be new each time.
+          MAX_AGE_HOURS: "10"
           THREADS: "2"
           FUNDS: ${{ github.event.schedule == '37 13 * * 6' || inputs.funds }}
         run: |

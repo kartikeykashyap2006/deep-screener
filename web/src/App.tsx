@@ -2,6 +2,7 @@ import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import type { IndexEntry } from "../../shared/types.ts";
 import { useJson } from "./data.ts";
 import { Link, useUrl } from "./nav.tsx";
+import { UndoBar } from "./watchlist/undo.tsx";
 import { ready } from "./ready.tsx";
 import { Search } from "./Search.tsx";
 import { saveUser, useSyncStatus, useUser } from "./store.ts";
@@ -130,7 +131,8 @@ export function App() {
       </header>
       <nav className="pages" aria-label="Main">{links(PAGES.slice(0, ON_PHONE))}<More active={PAGES.slice(ON_PHONE).some(([to]) => to === at)}>{links(PAGES.slice(ON_PHONE))}</More></nav>
       <Quiet><AlertWatcher /></Quiet>
-      <main id="main"><Guard key={path}>{body()}</Guard></main>
+      <UndoBar />
+      <main id="main" tabIndex={-1}><Guard key={path}>{body()}</Guard></main>
       <footer className="foot dim small">Financials come from SEC filings; prices from Finnhub and Yahoo Finance. For research only, not investment advice. <Sync /></footer>
     </>
   );

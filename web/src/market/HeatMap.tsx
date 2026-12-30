@@ -5,7 +5,7 @@ import { getJson } from "../data.ts";
 import { date, fixed, NONE, percent, short } from "../format.ts";
 import { go, Link, replace, useUrl } from "../nav.tsx";
 import { useScreener } from "../screenerData.ts";
-import { Change, Empty, Loading, Segments, Sparkline } from "../ui.tsx";
+import { Change, Empty, Loading, OldPrices, Segments, Sparkline } from "../ui.tsx";
 import { useWidth } from "../useWidth.ts";
 import { rows, savedPalette, savePalette, shade, SHADES, together, type Row, type Shade } from "./heat.ts";
 import { signed, Treemap } from "./Treemap.tsx";
@@ -24,7 +24,7 @@ export default function HeatMap() {
 
 function Map({ data }: { data: ScreenerData }) {
   const { query } = useUrl(), [box, width] = useWidth<HTMLDivElement>(), phone = width > 0 && width < 640;
-  const [palette, setPalette] = useState(savedPalette);
+  const [palette, setPalette] = useState(savedPalette), [more, setMore] = useState(false);
   const by = SHADES.find((s) => s.id === query.get("color")) ?? SHADES[0], equal = query.get("size") === "equal";
   const count = COUNTS.includes(query.get("top") ?? "") ? query.get("top")! : "500", list = query.get("view") === "list";
   const set = (changes: Record<string, string | null>, step = false) => {
@@ -37,6 +37,8 @@ function Map({ data }: { data: ScreenerData }) {
   const sectors = useMemo(() => [...new Set(all.map((r) => r.sector))], [all]);
   const sector = sectors.find((s) => s === query.get("sector"));
   const shown = useMemo(() => all.filter((r) => !sector || r.sector === sector).slice(0, Number(count)), [all, sector, count]);
+  // A sector of 240 companies has no "largest 500".
+  const there = sector ? all.filter((r) => r.sector === sector).length : all.length, sizes = COUNTS.filter((n, i) => !i || Number(COUNTS[i - 1]) < there);
   const values = data.values[by.metric], known = values?.some((v) => v != null);
   // Colours that mean "above or below usual" aren't good or bad news, so they never use green and red.
   const blue = palette === "blue" || !by.price;
@@ -47,12 +49,14 @@ function Map({ data }: { data: ScreenerData }) {
         <h1>Heat map</h1>
         <p className="dim small">Prices at the close on {date(data.priceDate)}. Company figures from SEC filings.</p>
       </div>
-      <div className="hm-controls">
+      <OldPrices day={data.priceDate} />
+      <div className={more ? "hm-controls" : "hm-controls hm-fewer"}>
+        {phone && <button type="button" className="hm-more" aria-expanded={more} onClick={() => setMore(!more)}>{more ? "Fewer options" : "More options"}</button>}
         <Segments label="Price change over" options={SHADES.filter((s) => s.price).map((s) => [s.id, s.name] as const)} value={by.id} onChange={(id) => set({ color: id === "1D" ? null : id })} />
         <Segments label="Or colour by" options={SHADES.filter((s) => !s.price).map((s) => [s.id, s.name] as const)} value={by.id} onChange={(id) => set({ color: id })} />
         <label>Sector <select value={sector ?? ""} onChange={(e) => set({ sector: e.target.value || null }, true)}><option value="">All sectors</option>{sectors.map((s) => <option key={s}>{s}</option>)}</select></label>
         <label>Box size <select value={equal ? "equal" : "cap"} onChange={(e) => set({ size: e.target.value === "equal" ? "equal" : null })}><option value="cap">Market cap</option><option value="equal">All the same</option></select></label>
-        <label>Companies <select value={count} onChange={(e) => set({ top: e.target.value === "500" ? null : e.target.value })}>{COUNTS.map((n) => <option key={n} value={n}>Largest {Number(n).toLocaleString("en-US")}</option>)}</select></label>
+        <label>Companies <select value={sizes.find((n) => Number(n) >= Math.min(there, Number(count))) ?? sizes.at(-1)} onChange={(e) => set({ top: e.target.value === "500" ? null : e.target.value })}>{sizes.map((n) => <option key={n} value={n}>{there <= Number(n) ? `All ${there.toLocaleString("en-US")}` : `Largest ${Number(n).toLocaleString("en-US")}`}</option>)}</select></label>
         {by.price && <label>Colours <select value={palette} onChange={(e) => { const p = e.target.value as "green" | "blue"; setPalette(p); savePalette(p); }}><option value="green">Green and red</option><option value="blue">Blue and orange</option></select></label>}
         <Segments label="Show as" options={[["map", "Map"], ["list", "List"]] as const} value={list ? "list" : "map"} onChange={(v) => set({ view: v === "list" ? "list" : null })} />
       </div>

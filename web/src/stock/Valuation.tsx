@@ -24,9 +24,11 @@ export default function Valuation({ company, price }: { company: Company; price?
   const basics = useBasics(company), { chart, known, regular, c, dividends, estimated, error, retry } = basics, sector = useSector(company);
   const name = KINDS.find(([k]) => k === kind)![1], share = kind === "dividendYield", show = (v: Value) => (share ? percent(v, 2) : fixed(v, 1));
 
-  const past = useMemo(() => (chart ? multipleHistory(kind, chart.points, known, regular) : []), [chart, known, regular, kind]);
+  const history = useMemo(() => (chart ? multipleHistory(kind, chart.points, known, regular) : []), [chart, known, regular, kind]);
   // Today's figure is worked out the same way as on the Overview and in the screener.
-  const live = price ? today(c, price, dividends?.paid12 ?? null)[kind] : past.at(-1)?.value ?? null;
+  const live = price ? today(c, price, dividends?.paid12 ?? null)[kind] : history.at(-1)?.value ?? null;
+  // The chart's newest month is this one, so it ends on the same figure as the sentence above it.
+  const past = useMemo(() => (price && live !== null && !c.mixedShares && history.length ? [...history.slice(0, -1), { ...history.at(-1)!, value: live }] : history), [history, live, price, c]);
   const drawn = useMemo(() => {
     const years = range === "max" ? 200 : Number(range), from = Date.now() - years * 365.25 * 86400e3, first = past.findIndex((m) => m.value !== null);
     const part = first < 0 ? [] : past.slice(first).filter((m) => m.time >= from), base = BASE[kind][0];

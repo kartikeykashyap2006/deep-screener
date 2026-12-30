@@ -47,3 +47,5 @@ export function mergeUser(base: UserData | null, mine: UserData, theirs: UserDat
     settings: record(b.settings ?? {}, mine.settings, theirs.settings, latest) as UserData["settings"],
   };
 }
+/** Whether the server holds exactly what this device last sent. */
+export const landed = (sent: UserData | null, server: UserData) => !!sent && same({ ...sent, updatedAt: 0 }, { ...server, updatedAt: 0 });

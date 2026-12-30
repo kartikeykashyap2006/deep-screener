@@ -7,6 +7,7 @@ import { show, Term } from "../ui.tsx";
 import { differs, strongest } from "./yearly.ts";
 
 /** Every screener number with companies as columns. */
+const covered = (data: ScreenerData, symbols: string[]) => symbols.filter((s) => indexOf(data, s) >= 0).length;
 export function MetricGrid({ data, symbols, slots, onlyDifferent, onOnlyDifferent }: { data: ScreenerData; symbols: string[]; slots: Record<string, number>; onlyDifferent: boolean; onOnlyDifferent: (v: boolean) => void }) {
   const groups = useMemo(() => {
     const rows = symbols.map((s) => indexOf(data, s)), covered = rows.filter((r) => r >= 0).length;
@@ -29,7 +30,7 @@ export function MetricGrid({ data, symbols, slots, onlyDifferent, onOnlyDifferen
       <div className="scroll cmp-scroll" tabIndex={0} role="region" aria-label="Metrics by company">
         <table className="cmp-table cmp-metrics">
           <thead><tr><th scope="col">Company</th>{symbols.map((s) => <th key={s} scope="col" className={`ch-${slots[s]}`}><i className="ch-swatch" />{s}</th>)}</tr></thead>
-          <tbody>{facts.map(([name, key]) => <tr key={key}><th scope="row">{name}</th>{symbols.map((s) => { const v = data[key]?.[indexOf(data, s)]; return <td key={s} className="cmp-text"><span>{v ? (key === "updated" ? date(v) : v) : "–"}</span></td>; })}</tr>)}</tbody>
+          <tbody>{facts.filter(([, key]) => !onlyDifferent || covered(data, symbols) < 2 || new Set(symbols.map((s) => data[key]?.[indexOf(data, s)]).filter(Boolean)).size > 1).map(([name, key]) => <tr key={key}><th scope="row">{name}</th>{symbols.map((s) => { const v = data[key]?.[indexOf(data, s)]; return <td key={s} className="cmp-text"><span>{v ? (key === "updated" ? date(v) : v) : "–"}</span></td>; })}</tr>)}</tbody>
           {groups.map(({ group, metrics }) => (
             <tbody key={group}>
               <tr className="cmp-group"><th scope="rowgroup">{group}</th>{symbols.map((s) => <td key={s} aria-hidden="true">{s}</td>)}</tr>

@@ -117,8 +117,10 @@ test("an invited person uses one device at a time, unless the owner allows more"
   assert.deepEqual(await works(same, ravi), [true, true]);
   // Logging out makes room, for one of several that try at the same moment.
   await send(env, "/logout", { method: "POST", headers: { Cookie: same.cookie } });
-  const rush = await Promise.all(Array.from({ length: 4 }, () => enter())), inside = rush.find((r) => r.res.status === 303)!;
-  assert.deepEqual(rush.map((r) => r.res.status).sort(), [303, 409, 409, 409]);
+  // One that was let in but hasn't opened a page yet can still be replaced by the next, so what counts is how many work afterwards.
+  const rush = await Promise.all(Array.from({ length: 4 }, () => enter())), working = await works(...rush), inside = rush[working.indexOf(true)];
+  assert.equal(working.filter(Boolean).length, 1); assert.equal(inside.res.status, 303); assert.equal((await row()).devices.length, 1);
+  assert.ok(rush.every((r) => [303, 409].includes(r.res.status)));
   // So does the owner logging the device out, and a new-password link.
   assert.equal((await as(env, owner, `/api/admin/devices/${(await row()).devices[0].id}`, "DELETE")).status, 200); assert.deepEqual(await works(inside), [false]);
   const after = await enter(); assert.equal(after.res.status, 303);
@@ -285,9 +287,10 @@ test("an answer lost on a bad connection doesn't leave anyone stuck", async () =
   assert.equal((await devices(e, me)).devices.length, 1);
   // The same for an ordinary login
   await send(e, "/logout", { method: "POST", headers: { Cookie: me.cookie } });
-  await form(e, "/login", { username: "guest", password: RAVI });
+  const lost = kept(await form(e, "/login", { username: "guest", password: RAVI }));
   const again = await login(e, "guest", RAVI);
   assert.equal(again.res.status, 303); assert.equal((await devices(e, again)).devices.length, 1); assert.equal((await login(e, "guest", RAVI)).res.status, 409);
+  assert.equal((await as(e, lost, "/api/user")).status, 401); // the one that was replaced opens nothing
   // A removed person's link is dead
   await as(e, boss, `/api/admin/people/${again.person}`, "DELETE");
   assert.equal((await form(e, `/join/${token}`, { username: "guest", password: RAVI }, quick)).status, 410);

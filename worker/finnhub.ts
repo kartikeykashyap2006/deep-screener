@@ -12,12 +12,14 @@ export const finnhub = (path: string, query: Record<string, string>, key: string
 
 /** `period` is the end of the quarter. `date` is the report date when known, otherwise the same as `period`. */
 export type Report = EarningsEvent & { period?: string; quarter?: number; year?: number };
+/** Berkshire's figures come per A share, which is 1,500 of the B shares. */
+const perShare = (symbol: string, v: unknown) => { const n = number(v); return n !== null && symbol === "BRK-B" && Math.abs(n) > 300 ? n / 1500 : n; };
 const WHEN: Record<string, "before" | "after"> = { bmo: "before", amc: "after" };
 export function toEvents(j: any): Report[] {
   return (Array.isArray(j?.earningsCalendar) ? j.earningsCalendar : []).flatMap((e: any): Report[] =>
     typeof e?.symbol === "string" && /^\d{4}-\d\d-\d\d$/.test(e.date) ? [{
       symbol: ours(e.symbol), date: e.date, when: WHEN[e.hour] ?? "",
-      epsEstimate: number(e.epsEstimate), epsActual: number(e.epsActual), revenueEstimate: number(e.revenueEstimate), revenueActual: number(e.revenueActual),
+      epsEstimate: perShare(ours(e.symbol), e.epsEstimate), epsActual: perShare(ours(e.symbol), e.epsActual), revenueEstimate: number(e.revenueEstimate), revenueActual: number(e.revenueActual),
       ...(number(e.quarter) !== null && { quarter: e.quarter }), ...(number(e.year) !== null && { year: e.year }),
     }] : []);
 }
@@ -27,8 +29,8 @@ export function mergeReports(symbol: string, calendar: Report[], past: any): Rep
   for (const p of Array.isArray(past) ? past : []) {
     if (!/^\d{4}-\d\d-\d\d$/.test(p?.period)) continue;
     const same = events.find((e) => e.year === p.year && e.quarter === p.quarter && e.quarter !== undefined);
-    if (same) { same.period = p.period; same.epsActual ??= number(p.actual); same.epsEstimate ??= number(p.estimate); }
-    else events.push({ symbol, date: p.period, period: p.period, when: "", epsEstimate: number(p.estimate), epsActual: number(p.actual), revenueEstimate: null, revenueActual: null, quarter: p.quarter, year: p.year });
+    if (same) { same.period = p.period; same.epsActual ??= perShare(symbol, p.actual); same.epsEstimate ??= perShare(symbol, p.estimate); }
+    else events.push({ symbol, date: p.period, period: p.period, when: "", epsEstimate: perShare(symbol, p.estimate), epsActual: perShare(symbol, p.actual), revenueEstimate: null, revenueActual: null, quarter: p.quarter, year: p.year });
   }
   return events.sort((a, b) => a.date.localeCompare(b.date));
 }

@@ -1,9 +1,17 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
-/** A short message with a way back, shown after something is removed. */
-export function useUndo() {
-  const [note, set] = useState<{ text: string; undo: () => void } | null>(null);
-  useEffect(() => { if (!note) return; const t = setTimeout(() => set(null), 10_000); return () => clearTimeout(t); }, [note]);
-  const bar = <div role="status" className={note ? "wl-undo" : undefined}>{note && <><span>{note.text}</span><button type="button" onClick={() => { note.undo(); set(null); }}>Undo</button></>}</div>;
-  return [bar, (text: string, undo: () => void) => set({ text, undo })] as const;
+type Note = { text: string; undo: () => void };
+let note: Note | null = null, timer = 0;
+const watchers = new Set<() => void>();
+const set = (next: Note | null) => { note = next; watchers.forEach((f) => f()); };
+
+/** A short message with a way back, shown on whatever page is open. */
+export function tell(text: string, undo: () => void) {
+  clearTimeout(timer);
+  set({ text, undo });
+  timer = window.setTimeout(() => set(null), 10_000);
+}
+export function UndoBar() {
+  const now = useSyncExternalStore((f) => { watchers.add(f); return () => watchers.delete(f); }, () => note);
+  return <div role="status" className={now ? "undo" : undefined}>{now && <><span>{now.text}</span><button type="button" onClick={() => { now.undo(); clearTimeout(timer); set(null); }}>Undo</button></>}</div>;
 }

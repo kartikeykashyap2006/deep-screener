@@ -57,7 +57,9 @@ export function readReport(text: string, cik: number, filed: string, accn: strin
 }
 
 /** Corrections replace what they correct, the same number of shares bought and sold by one person in a day is a move and not a trade, and a trade that several related people each report counts once. Newest first. */
-export function settle(deals: Deal[]): Deal[] {
+export function settle(all: Deal[]): Deal[] {
+  // The quarterly bundles write a person as 1214156, the reports themselves as 0001214156. Read as two people, everyone would count twice.
+  const deals = all.map((d) => ({ ...d, owner: d.owner.split(",").map(Number).sort().join() }));
   const fixed = new Map<string, string>(), key = (d: Deal) => [d.owner, d.date, d.buy].join(), out: Deal[] = [], seen = new Set<string>(), both = new Set(deals.map((d) => [key(d), d.shares].join()));
   for (const d of deals) if (d.fix && d.filed > (fixed.get(key(d)) ?? "")) fixed.set(key(d), d.filed);
   for (const d of [...deals].sort((a, b) => b.date.localeCompare(a.date) || Number(a.far) - Number(b.far) || b.filed.localeCompare(a.filed))) {

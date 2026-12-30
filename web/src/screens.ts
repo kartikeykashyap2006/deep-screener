@@ -22,7 +22,7 @@ export const inclusive = (id: string) => { const k = METRIC[id]?.kind; return k 
 export function isKnown(f: Filter): boolean {
   if (f.type === "range") return !!METRIC[f.id] && (f.min !== null || f.max !== null);
   if (f.type === "text") return isText(f.id) && f.any.length > 0;
-  return !!seriesOf(f.id) && f.of > 0 && f.atLeast > 0 && f.atLeast <= f.of;
+  return !!seriesOf(f.id) && !Number.isNaN(f.than) && f.of > 0 && f.atLeast > 0 && f.atLeast <= f.of;
 }
 
 // ---- Testing companies

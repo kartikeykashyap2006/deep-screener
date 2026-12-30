@@ -3,10 +3,10 @@ import { RANGES, type Range, type Value } from "../../../shared/types.ts";
 import { alignTo, commonStart, dateLabel, rebase } from "../chart/math.ts";
 import { Plot, type Line } from "../chart/Plot.tsx";
 import { useFitted } from "../chart/useCharts.ts";
-import { fixed, percent } from "../format.ts";
+import { fixed, percent, step } from "../format.ts";
 import { Segments } from "../ui.tsx";
 
-const swing = (v: number) => percent(v, 0, true);
+const swing = step;
 const long = (r: Range) => r === "5Y" || r === "MAX";
 
 /** Price change of several companies from one shared starting date. */

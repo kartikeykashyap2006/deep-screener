@@ -88,7 +88,7 @@ Ratios, scores and growth figures are calculated here from the above.
 
 ## Automatic updates
 
-[`update.yml`](.github/workflows/update.yml) runs on GitHub Actions on Tuesday, Thursday and Saturday, after the US market has closed:
+[`update.yml`](.github/workflows/update.yml) runs on GitHub Actions after every trading day in the US (Friday's close is picked up on Saturday):
 
 1. Type check and tests, before anything is downloaded.
 2. Download only what is new. The SEC's daily lists show which companies filed something, so the reports of all others are skipped.

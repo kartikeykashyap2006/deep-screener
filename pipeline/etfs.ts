@@ -97,6 +97,10 @@ async function list(): Promise<Listed[]> {
     // Two series with the same name can't be told apart, so leave those out.
     else if (named?.size === 1) [[r.filer, r.cik]] = named;
   }
+  // The exchange's list calls a fund just "ETF" now and then.
+  const official = new Map<string, string>();
+  for (const [, id, name] of all.matchAll(/<series_id>([^<]*)<\/series_id>\s*<series_name>([^<]*)/g)) official.set(id, name);
+  for (const r of rows) if (/^(etf|fund|etn)?$/i.test(r.name) && r.filer && official.get(r.filer)) r.name = plainFundName(official.get(r.filer)!.replaceAll("&amp;", "&"));
   const rank = (r: Listed) => { const i = BIG.findIndex((b) => b.test(r.name)); return (i < 0 ? BIG.length : i) + (/\b(2x|3x|ultra|bull|bear|buffer)\b/i.test(r.name) ? 10 : 0); };
   rows.sort((a, b) => rank(a) - rank(b) || a.symbol.localeCompare(b.symbol));
   save(`${RAW}/list.json`, JSON.stringify(rows));

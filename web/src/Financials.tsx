@@ -118,7 +118,7 @@ function Statements({ company, statement, price, priceAt, estimated }: { company
             : `Figures in ${money} millions, except per-share figures. Per-share figures are adjusted for stock splits.`}
           {" "}{statement === "balance" ? "Latest means the newest balance sheet." : "TTM means the last 12 months."} Select a row name to chart it. {!hasQuarters && "Only yearly figures are available for this company. "}Source: SEC filings.
         </p>
-        <div className="scroll" tabIndex={0} role="region" aria-label={`${TITLES[statement]} table`}>
+        <div className="scroll statement-box" tabIndex={0} role="region" aria-label={`${TITLES[statement]} table`}>
           <table className="statement">
             <thead>
               <tr><th scope="col">{quarterly ? "Quarter" : "Fiscal year"}</th>{newestFirst.map((i) => <th key={i} scope="col">{table.labels[i]}<small>{date(table.ends[i])}</small></th>)}</tr>

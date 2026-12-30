@@ -1,6 +1,6 @@
 // Finding companies and funds by name or ticker, forgiving small typos.
 import type { IndexEntry } from "../../../shared/types.ts";
-import { isKnownAs, knownAs } from "./knownAs.ts";
+import { brands, isKnownAs, knownAs } from "./knownAs.ts";
 
 export const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f'’.]/g, "").replace(/[^a-z0-9&]+/g, " ").trim();
 const ticker = (s: string) => s.toLowerCase().replace(/[./\s]/g, "-");
@@ -51,7 +51,13 @@ export function match(companies: IndexEntry[], text: string, fuzzy = true): Inde
   };
   const sorted = (rank: (r: Ready) => number) => ready.map((r, i) => ({ i, s: rank(r) })).filter((x) => x.s < 9).sort((a, b) => a.s - b.s || a.i - b.i).map((x) => companies[x.i]);
   const found = sorted(score);
-  if (found.length || !fuzzy || q.length < 4) return found;
+  return found.length || !fuzzy ? found : slips(companies, text);
+}
+/** Companies whose name is a typing mistake away. */
+export function slips(companies: IndexEntry[], text: string): IndexEntry[] {
+  const q = plain(text), parts = q.split(" "), ready = prepare(companies);
+  if (q.length < 4) return [];
+  const sorted = (rank: (r: Ready) => number) => ready.map((r, i) => ({ i, s: rank(r) })).filter((x) => x.s < 9).sort((a, b) => a.s - b.s || a.i - b.i).map((x) => companies[x.i]);
   return sorted(({ words }) => {
     let total = 0;
     for (const p of parts) {
@@ -64,4 +70,15 @@ export function match(companies: IndexEntry[], text: string, fuzzy = true): Inde
     }
     return total;
   });
+}
+
+const LEGAL = /^(the|inc|corp|corporation|co|company|companies|ltd|plc|sa|ag|nv|se|lp|llc|holdings?|group|trust|class|and|of|&|first|american|united|national|general|global|international|us|new)$/;
+/** Whether a headline is about a company: it names it, its ticker or one of its brands. Feeds file many stories under companies they never mention. */
+export function mentions(story: { title: string; summary?: string }, symbol: string, name: string): boolean {
+  const text = `${story.title} ${story.summary ?? ""}`, said = ` ${plain(text)} `, bare = symbol.split("-")[0];
+  if (bare.length > 1 ? new RegExp(`(^|[^A-Za-z0-9])${bare}([^A-Za-z0-9]|$)`).test(text) : new RegExp(`[(:]\\s?${bare}\\)`).test(text)) return true;
+  const words = plain(name.replace(/\.com\b/i, "")).split(" "), at = words.findIndex((w) => !LEGAL.test(w));
+  // "American Express" needs both words; "Apple" is enough on its own.
+  const own = at < 0 ? words.join(" ") : words.slice(0, at + 1).concat(words[at].length < 4 && words[at + 1] && !LEGAL.test(words[at + 1]) ? [words[at + 1]] : []).filter((w) => w !== "the").join(" ");
+  return !own || said.includes(` ${own} `) || said.includes(` ${own}s `) || brands(symbol).some((b) => said.includes(` ${b} `));
 }

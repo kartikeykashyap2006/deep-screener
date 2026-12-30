@@ -2,7 +2,7 @@
 // shared with their other devices in the background.
 import { useSyncExternalStore } from "react";
 import type { UserData } from "../../shared/types.ts";
-import { mergeUser, same } from "./storeMerge.ts";
+import { landed, mergeUser, same } from "./storeMerge.ts";
 import { startOver } from "./kept.ts";
 import { mine, who } from "./who.ts";
 
@@ -36,13 +36,25 @@ export const newId = () => crypto.randomUUID().slice(0, 8);
 export const isWatched = (d: UserData, symbol: string, list = d.watchlists[0]?.id) => d.watchlists.find((w) => w.id === list)?.symbols.includes(symbol) ?? false;
 export const toggleWatched = (symbol: string, list = getUser().watchlists[0]?.id) =>
   saveUser((d) => ({ watchlists: d.watchlists.map((w) => w.id !== list ? w : { ...w, symbols: w.symbols.includes(symbol) ? w.symbols.filter((s) => s !== symbol) : [...w.symbols, symbol] }) }));
+/** Takes a company off a list. Its alerts go too when no other list and no holding has it; a note is kept and is back when the company is. Hands back a way to undo it. */
+export function unfollow(symbol: string, list: string): { alerts: number; undo: () => void } {
+  const was = getUser(), at = was.watchlists.find((w) => w.id === list)?.symbols.indexOf(symbol) ?? -1;
+  if (at < 0) return { alerts: 0, undo: () => {} };
+  const kept = was.watchlists.some((w) => w.id !== list && w.symbols.includes(symbol)) || was.holdings.some((h) => h.symbol === symbol);
+  const gone = kept ? [] : was.alerts.filter((a) => a.symbol === symbol), ids = new Set(gone.map((a) => a.id));
+  saveUser((d) => ({ watchlists: d.watchlists.map((w) => (w.id === list ? { ...w, symbols: w.symbols.filter((s) => s !== symbol) } : w)), alerts: d.alerts.filter((a) => !ids.has(a.id)) }));
+  return { alerts: gone.length, undo: () => saveUser((d) => ({
+    watchlists: d.watchlists.map((w) => (w.id === list && !w.symbols.includes(symbol) ? { ...w, symbols: [...w.symbols.slice(0, at), symbol, ...w.symbols.slice(at)] } : w)),
+    alerts: [...d.alerts, ...gone.filter((a) => !d.alerts.some((x) => x.id === a.id))],
+  })) };
+}
 export const addRecent = (symbol: string) => { if (data.recent[0] !== symbol) saveUser((d) => ({ recent: [symbol, ...d.recent.filter((s) => s !== symbol)].slice(0, 12) })); };
 
 // ---- Sharing with the person's other devices
 /** local: kept on this device only. offline: will be sent when the connection is back. */
 export type SyncStatus = { state: "local" | "syncing" | "synced" | "offline" | "failed"; at?: number; message?: string };
 type Agreed = { updatedAt: number; data: UserData | null };
-const AGREED = mine("deep-screener-synced"), NEVER: Agreed = { updatedAt: 0, data: null };
+const AGREED = mine("deep-screener-synced"), SENT = mine("deep-screener-sent"), NEVER: Agreed = { updatedAt: 0, data: null };
 let status: SyncStatus = { state: "local" }, agreed = NEVER, timer = 0, running = false, again = false, off = false, looked = 0;
 const watchers = new Set<() => void>();
 const report = (next: SyncStatus) => { if (!same(next, status)) { status = next; watchers.forEach((f) => f()); } };
@@ -58,12 +70,16 @@ function refresh() {
 }
 function agree(next: Agreed) {
   agreed = next;
-  try { localStorage.setItem(AGREED, JSON.stringify(next)); } catch { /* in memory is enough for this visit */ }
+  try { localStorage.setItem(AGREED, JSON.stringify(next)); localStorage.removeItem(SENT); } catch { /* in memory is enough for this visit */ }
 }
 /** Combines what the server has with changes made here. Saved before `agree`, so a second tab never mistakes additions for deletions. */
 function absorb(server: Agreed) {
   refresh();
-  if (server.data && server.updatedAt !== agreed.updatedAt) {
+  // What the server has is what this device sent, but its answer never arrived. Then nothing changed elsewhere, and merging
+  // would take a company added back in the meantime for one deleted on another device.
+  let sent: UserData | null = null;
+  try { sent = JSON.parse(localStorage.getItem(SENT) ?? "null"); } catch { /* merge as usual */ }
+  if (server.data && server.updatedAt !== agreed.updatedAt && !landed(sent, server.data)) {
     const merged = mergeUser(agreed.data ?? empty(), data, server.data);
     if (!same(merged, data)) put(merged);
   }
@@ -72,7 +88,10 @@ function absorb(server: Agreed) {
 const pending = () => !same({ ...data, updatedAt: 0 }, { ...(agreed.data ?? empty()), updatedAt: 0 });
 /** Says whose lists these are. If someone else has logged in here meanwhile, the server refuses instead of mixing them. */
 const AS = { "X-Person": who };
-const send = (keepalive = false) => fetch("/api/user", { method: "PUT", headers: { ...AS, "Content-Type": "application/json" }, body: JSON.stringify({ base: agreed.updatedAt, data }), keepalive });
+const send = (keepalive = false) => {
+  try { localStorage.setItem(SENT, JSON.stringify(data)); } catch { /* only helps after a lost answer */ }
+  return fetch("/api/user", { method: "PUT", headers: { ...AS, "Content-Type": "application/json" }, body: JSON.stringify({ base: agreed.updatedAt, data }), keepalive });
+};
 
 /** The session ended. Changes are safe on this device, and the login page leads back here. */
 const locked = (res: Response) => { if (res.status === 401) void startOver(); return res; };

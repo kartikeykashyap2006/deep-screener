@@ -1,11 +1,11 @@
 .mt { margin: 12px 0 20px; }
 /* Positioned, so the hidden caption can't widen the page. */
-.mt-scroll { position: relative; overflow-x: auto; overscroll-behavior-x: contain; border-top: 1px solid var(--line); }
+.mt-scroll { position: relative; overflow: auto; max-height: calc(100dvh - 90px); overscroll-behavior-x: contain; border-top: 1px solid var(--line); }
 .mt-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.9375rem; }
 .mt-table th, .mt-table td { height: 38px; padding: 0 12px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; font-weight: 400; }
 .mt-table .num { text-align: right; }
 .mt-table .mt-text { max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
-.mt-table thead th { height: 40px; padding: 0; background: var(--raised); color: var(--dim); font-size: 0.8125rem; font-weight: 500; }
+.mt-table thead th { position: sticky; top: 0; z-index: 3; height: 40px; padding: 0; background: var(--raised); color: var(--dim); font-size: 0.8125rem; font-weight: 500; }
 .mt-head { display: flex; align-items: center; height: 100%; } .num .mt-head { justify-content: flex-end; }
 .mt-label { padding: 0 12px; } .mt-tip { position: fixed; z-index: 40; max-width: 280px; }
 .mt-sort { display: flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 0; background: none; color: inherit; font-weight: inherit; white-space: nowrap; }
@@ -15,7 +15,7 @@
 .num .mt-sort { flex-direction: row-reverse; }
 /* The company stays in view while the numbers scroll sideways. */
 .mt-table .mt-name { position: sticky; left: 0; z-index: 2; background: var(--bg); border-right: 1px solid var(--line); padding-left: 4px; }
-.mt-table thead .mt-name { background: var(--raised); }
+.mt-table thead .mt-name { z-index: 4; background: var(--raised); }
 .mt-who { display: flex; align-items: center; gap: 2px; }
 .mt-who a { display: flex; align-items: center; gap: 8px; min-height: 36px; color: var(--ink); min-width: 0; }
 .mt-who a b { min-width: 52px; color: var(--brand); font-weight: 650; }
@@ -28,7 +28,8 @@
 @media (max-width: 640px) {
   .mt-table th, .mt-table td { height: 52px; } .mt-table thead th { height: 44px; } .mt-sort { min-height: 44px; }
   .mt-who a { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; min-height: 48px; line-height: 1.25; }
-  .mt-who a span { max-width: 104px; color: var(--dim); font-size: 0.8125rem; }
-  .mt-who .star, .mt-pick { min-width: 40px; min-height: 48px; display: grid; place-items: center; }
+  .mt-scroll { max-height: calc(100dvh - 150px); }
+  .mt-table .mt-name { padding-left: 0; } .mt-who a span { max-width: 84px; color: var(--dim); font-size: 0.8125rem; }
+  .mt-who .star, .mt-pick { min-width: 34px; width: 34px; padding: 0; min-height: 48px; display: grid; place-items: center; }
   .mt-badge { order: 3; }
 }

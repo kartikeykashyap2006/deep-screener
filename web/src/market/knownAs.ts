@@ -28,3 +28,5 @@ export function knownAs(q: string): Set<string> {
 }
 /** Whether the text is exactly such a name. */
 export const isKnownAs = (q: string, symbol: string) => BY_NAME.get(q) === symbol;
+/** Every brand and other name of one company. */
+export const brands = (symbol: string): string[] => (NAMES[symbol] ?? "").split("|").filter((n) => n.length > 2).map(PLAIN);

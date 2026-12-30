@@ -7,7 +7,7 @@ import { go, Link } from "../nav.tsx";
 import { useScreener } from "../screenerData.ts";
 import { describeFilter, filterParam, isText, passedYears, READY_SCREENS, runScreen, seriesNeeded, seriesOf, sortRows, TEXT, useHistories, yearMarks, type Histories, type Sort, type YearsFilter } from "../screens.ts";
 import { newId, saveUser, useUser } from "../store.ts";
-import { downloadCsv, Failed, Loading, Segments, Term } from "../ui.tsx";
+import { downloadCsv, Failed, Loading, OldPrices, Segments, Term } from "../ui.tsx";
 import { YEAR_ITEMS, type Item } from "./items.ts";
 import { AddFilter, EditFilter, FilterSheet } from "./Picker.tsx";
 import { ChartGrid, PhoneList } from "./Results.tsx";
@@ -92,6 +92,8 @@ function Page({ data }: { data: ScreenerData }) {
     setSaid(`Saved “${part.name}”`);
   };
   const apply = useCallback((next: Filter[]) => move({ filters: next }), [move]);
+  // Also the order, which would otherwise stay on a column the cleared filters brought in.
+  const clear = () => move({ filters: [], screen: "", sort: DEFAULT_SORT });
   const drop = (i: number) => apply(filters.filter((_, k) => k !== i));
   const pick = useCallback((symbol: string) => setSelected((s) => { const next = new Set(s); if (!next.delete(symbol)) next.add(symbol); return next; }), []);
   const setSort = useCallback((s: Sort) => adjust({ sort: s, page: 1 }), [adjust]);
@@ -154,9 +156,10 @@ function Page({ data }: { data: ScreenerData }) {
         ))}
         <button type="button" className={filters.length ? "scr-add" : "scr-add primary"} onClick={() => setOpen({ what: "add" })} title="Shortcut: F">+ Add a filter</button>
         {!filters.some((f) => f.id === "marketCap") && <button type="button" className="scr-add" onClick={() => apply([...filters, { type: "range", id: "marketCap", min: 3e8, max: null }])}>Hide companies under $300M</button>}
-        {filters.length > 1 && <button type="button" className="quiet" onClick={() => move({ filters: [], screen: "" })}>Clear all</button>}
+        {filters.length > 1 && <button type="button" className="quiet" onClick={clear}>Clear all</button>}
       </div>
 
+      <OldPrices day={data.priceDate} />
       <div className="scr-bar" ref={results}>
         <p className="scr-count" aria-live="polite">{waiting ? <span className="dim">{broken.length ? "Not counted" : "Counting…"}</span> : <><b>{n(sorted.length)}</b> {sorted.length === 1 ? "company" : "companies"}{filters.length > 0 && <span className="dim"> of {n(data.symbol.length)}</span>}</>}</p>
         {phone && <button type="button" onClick={() => setOpen({ what: "filters" })}>Filters{filters.length > 0 && ` (${filters.length})`}</button>}
@@ -231,7 +234,7 @@ function Page({ data }: { data: ScreenerData }) {
 
       {open?.what === "add" && <AddFilter data={data} filters={filters} gaps={gaps} start={open.start} onApply={apply} onClose={close} />}
       {open?.what === "edit" && filters[open.at] && <EditFilter key={open.at} data={data} filters={filters} gaps={gaps} at={open.at} onApply={(f) => { apply(f); close(); }} onClose={close} />}
-      {open?.what === "filters" && <FilterSheet data={data} filters={filters} gaps={gaps} onApply={apply} onClose={close} onEdit={(i) => setOpen({ what: "edit", at: i })} onAdd={() => setOpen({ what: "add" })} />}
+      {open?.what === "filters" && <FilterSheet onClear={clear} data={data} filters={filters} gaps={gaps} onApply={apply} onClose={close} onEdit={(i) => setOpen({ what: "edit", at: i })} onAdd={() => setOpen({ what: "add" })} />}
       {open?.what === "screens" && <ScreensDialog data={data} onClose={close} />}
       {open?.what === "share" && <ShareDialog text={words} onClose={close} />}
       {open?.what === "save" && <SaveDialog start={base ? `${base.name}${saved ? " (copy)" : ""}` : filters.length ? describeFilter(filters[0]).slice(0, 60) : "My screen"} onClose={close} onSave={(title) => { store({ id: newId(), name: title }); close(); }} />}

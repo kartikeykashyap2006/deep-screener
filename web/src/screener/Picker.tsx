@@ -35,7 +35,7 @@ const Count = ({ d, others, incomplete }: { d: ReturnType<typeof useDraft>; othe
       : <><b>{companies(d.result.rows.length)}</b> <span className="dim">{d.result.rows.length === 1 ? "matches" : "match"}{others > 0 && ` with your ${others === 1 ? "other filter" : `${others} other filters`}`}</span></>}
   </p>
 );
-const incomplete = (f: Filter | null) => (f?.type === "text" ? "Tick at least one" : f?.type === "range" ? "Choose or type a limit" : "");
+const incomplete = (f: Filter | null) => (f?.type === "text" ? "Tick at least one" : f?.type === "range" ? "Choose or type a limit" : "Type a number");
 
 /** Changes one active filter. */
 export function EditFilter({ at, ...rest }: Common & { at: number }) {
@@ -128,7 +128,7 @@ export function AddFilter({ start, ...rest }: Common & { start?: Item | string }
 }
 
 /** Phone: every active filter in one sheet. */
-export function FilterSheet({ data, filters, gaps, onApply, onClose, onEdit, onAdd }: Common & { onEdit: (at: number) => void; onAdd: () => void }) {
+export function FilterSheet({ data, filters, gaps, onApply, onClose, onEdit, onAdd, onClear }: Common & { onClear: () => void; onEdit: (at: number) => void; onAdd: () => void }) {
   const { histories } = useHistories(seriesNeeded(filters)), result = useMemo(() => runScreen(data, filters, histories, gaps), [data, filters, histories, gaps]);
   return (
     <Dialog title={`Filters (${filters.length})`} onClose={onClose} foot={<button type="button" className="primary scr-full" onClick={onClose}>Show {result.waiting.length ? "results" : companies(result.rows.length)}</button>}>
@@ -141,7 +141,7 @@ export function FilterSheet({ data, filters, gaps, onApply, onClose, onEdit, onA
         ))}
         {!filters.length && <li className="dim">No filters yet, so every company is listed.</li>}
       </ul>
-      <p className="scr-quick"><button type="button" onClick={onAdd}>+ Add a filter</button>{filters.length > 0 && <button type="button" className="quiet" onClick={() => onApply([])}>Clear all</button>}</p>
+      <p className="scr-quick"><button type="button" onClick={onAdd}>+ Add a filter</button>{filters.length > 0 && <button type="button" className="quiet" onClick={onClear}>Clear all</button>}</p>
     </Dialog>
   );
 }

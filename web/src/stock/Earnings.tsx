@@ -2,19 +2,24 @@ import { useMemo, useState } from "react";
 import type { AnalystTrend, Candles, Company, Maybe, Value } from "../../../shared/types.ts";
 import type { Report } from "../../../worker/finnhub.ts";
 import type { FilingRow } from "../../../worker/sec.ts";
+import { openDay } from "../../../shared/days.ts";
 import { useJson } from "../data.ts";
 import { date, fixed, growth, NONE, percent, short } from "../format.ts";
 import { Change, Failed, Loading, Segments, Term } from "../ui.tsx";
+import { nextResults, today as marketDay } from "../market/dates.ts";
 import { ticks, useWidth } from "../useWidth.ts";
 import { announcements, guessNext, reaction } from "./earningsDates.ts";
 import { More, PairBars, safeUrl, Unavailable } from "./live.tsx";
 
-const TODAY = () => new Date().toISOString().slice(0, 10);
 const GRADES = [["strongBuy", "Strong buy", "lv-k1"], ["buy", "Buy", "lv-k2"], ["hold", "Hold", "lv-k3"], ["sell", "Sell", "lv-k4"], ["strongSell", "Strong sell", "lv-k5"]] as const;
 
 function Next({ company, reports, filings }: { company: Company; reports?: Report[]; filings?: FilingRow[] }) {
-  const today = TODAY(), known = reports?.find((r) => r.date >= today && r.epsActual === null);
-  const guess = useMemo(() => (known || !filings ? null : guessNext(company.results, filings, today)), [known, filings, company]);
+  const today = marketDay(), due = nextResults(reports, company.results?.join(" "), today), known = due?.sure ? { ...due, epsEstimate: reports!.find((r) => r.date === due.date)?.epsEstimate ?? null } : undefined;
+  const guess = useMemo(() => {
+    if (known) return null;
+    const own = filings && guessNext(company.results, filings, today);
+    return own ? { ...own, day: openDay(own.day) } : filings || !due ? null : { day: due.date, when: due.when && `${due.when} the market ${due.when === "before" ? "opens" : "closes"}` };
+  }, [known?.date, due?.date, filings, company]);
   const days = (iso: string) => { const n = Math.round((Date.parse(iso) - Date.parse(today)) / 864e5); return n < 0 ? "Expected any day" : n === 0 ? "Today" : n === 1 ? "Tomorrow" : `In ${n} days`; };
   return (
     <section>

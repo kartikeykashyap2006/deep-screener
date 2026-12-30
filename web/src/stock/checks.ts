@@ -16,11 +16,11 @@ const say = (values: Value[], text: () => string) => (values.some((v) => v === n
 /** Yearly figures with margins and returns added. */
 export const yearly = (c: Company): Table => withRatios(c.annual, 1, () => null);
 
-/** Yearly moves, newest last. A year without a comparison is null. */
+/** Yearly moves, newest last. A year without a comparison is null. As in the screener, getting out of a loss is not growth yet. */
 export function moves(t: Table, key: string, years = 10): Value[] {
   return t.ends.map((_, i) => {
     const j = yearsBefore(t, i, 1), a = j < 0 ? null : cellOf(t, key, j), b = cellOf(t, key, i);
-    return a === null || b === null ? null : Math.sign(b - a);
+    return a === null || b === null ? null : a <= 0 && b > a ? 0 : Math.sign(b - a);
   }).slice(-years);
 }
 export type Tally = { hits: number; of: number };

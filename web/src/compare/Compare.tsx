@@ -6,7 +6,7 @@ import { fixed } from "../format.ts";
 import { Link, replace, useUrl } from "../nav.tsx";
 import { indexOf, useScreener } from "../screenerData.ts";
 import { useUser } from "../store.ts";
-import { Change, Failed, Loading } from "../ui.tsx";
+import { Change, Failed, Loading, OldPrices } from "../ui.tsx";
 import { asOf, dayChange, useQuotes } from "../watchlist/quotes.ts";
 import { MetricGrid } from "./MetricGrid.tsx";
 import { Picker, stockUrl, useCatalog } from "./Picker.tsx";
@@ -75,6 +75,7 @@ export default function Compare() {
       {none && symbols.length > 1 && !others.length && <p className="notice">Only prices can be compared here, because none of these are companies we have figures for.</p>}
       {symbols.length === 1 && <p className="notice">Add one more company to compare it with {names.get(lead) ?? lead}.</p>}
       <Race symbols={symbols} slots={slots} range={range} onRange={(r: Range) => set({ r: r === "1Y" ? null : r })} />
+      <OldPrices day={data?.priceDate} />
       {data ? <MetricGrid data={data} symbols={symbols} slots={slots} onlyDifferent={different} onOnlyDifferent={(v) => set({ d: v ? "1" : null })} />
         : <section><div className="cmp-head"><h2>All the numbers</h2></div>{error ? <Failed error="The table of numbers isn't available right now." retry={retry} /> : <Loading />}</section>}
       {!none && <YearLines symbols={symbols} slots={slots} metric={metric} onMetric={(m) => set({ m: m === "revenue" ? null : m })} />}

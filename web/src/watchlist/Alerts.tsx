@@ -6,6 +6,7 @@ import { Empty } from "../ui.tsx";
 import { check, markSeen, reached, useHits, type Alert } from "./alerts.ts";
 import { amount } from "./portfolio.ts";
 import { useQuotes, type Quotes } from "./quotes.ts";
+import { tell } from "./undo.tsx";
 import "./watchlist.css";
 
 /** Four decimals only where two would show another price, as with shares under a dollar. */
@@ -41,7 +42,7 @@ export function AlertRow({ alert, price }: { alert: Alert; price?: number }) {
       <span>When it {words(alert)}{hit && <span className="dim"> · Reached at {usd(hit.price)}, {when(hit.at)}</span>}</span>
       {/* Watching again only makes sense once the price is back on the other side. */}
       {hit && price !== undefined && !reached(alert, price) && <button type="button" onClick={renew}>Watch again</button>}
-      <button type="button" className="quiet" aria-label={`Delete the ${alert.symbol} alert`} onClick={() => saveUser((d) => ({ alerts: d.alerts.filter((a) => a.id !== alert.id) }))}>Delete</button>
+      <button type="button" className="quiet" aria-label={`Delete the ${alert.symbol} alert`} onClick={() => { saveUser((d) => ({ alerts: d.alerts.filter((a) => a.id !== alert.id) })); tell(`${alert.symbol} alert deleted.`, () => saveUser((d) => (d.alerts.some((a) => a.id === alert.id) ? {} : { alerts: [...d.alerts, alert] }))); }}>Delete</button>
     </li>
   );
 }

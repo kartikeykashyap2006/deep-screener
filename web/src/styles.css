@@ -94,6 +94,15 @@ svg { display: block; touch-action: pan-y; overflow: visible; } svg text { fill:
 .with-touch { display: none; } @media (hover: none) { .with-touch { display: inline; } .with-mouse { display: none; } }
 .bar path { fill: var(--brand); } .bar:focus-visible { outline: none; } .bar.on path { stroke: var(--ink); stroke-width: 1.5; }
 
+/* A message with an Undo button, on any page. */
+.undo { position: fixed; z-index: 30; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 32px); padding: 8px 8px 8px 16px; background: var(--ink); color: var(--bg); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
+.undo button { min-height: 44px; background: none; border-color: var(--axis); color: inherit; }
+
+/* Long tables scroll in their own box, so the headings stay in view. */
+.statement-box { max-height: calc(100dvh - 90px); overflow: auto; } .statement-box thead th { position: sticky; top: 0; z-index: 2; } .statement-box .statement thead tr > th:first-child { z-index: 3; }
+.old-prices { margin: 8px 0; padding: 10px 14px; border: 1px solid var(--axis); border-radius: 8px; background: var(--raised); }
+#main:focus { outline: none; }
+
 .statement { width: max-content; min-width: 100%; }
 .statement th, .statement td { padding: 9px 14px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .statement thead th { color: var(--ink); background: var(--raised); font-weight: 600; } .statement small { display: block; color: var(--dim); font-weight: 400; }
@@ -103,7 +112,10 @@ svg { display: block; touch-action: pan-y; overflow: visible; } svg text { fill:
 .statement .strong button, .statement .strong td { font-weight: 650; } .statement th button:hover, .statement th button[aria-pressed="true"] { background: var(--tint); }
 .statement tbody tr:hover td { background: var(--raised); }
 
+/* On a tablet all page names fit only without their pictures. */
+@media (min-width: 641px) and (max-width: 1020px) { .pages { justify-content: space-between; } .pages svg { display: none; } .pages a { padding: 10px 7px; font-size: 0.9375rem; } }
 @media (max-width: 640px) {
+  .undo { bottom: calc(84px + env(safe-area-inset-bottom)); }
   /* Logging out is on the devices page, one tap away. */
   .top form { display: none; } .top > .icon { margin-right: 0; } .who { min-width: 44px; min-height: 44px; }
   .top { flex-wrap: wrap; gap: 10px; } .search { order: 3; flex: 1 0 100%; } .search input { font-size: 16px; } main { padding-top: 18px; }

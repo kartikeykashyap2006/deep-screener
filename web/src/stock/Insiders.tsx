@@ -86,7 +86,7 @@ function Trades({ company }: { company: Company }) {
   const { buys, sells, months, bought, sold } = view, money = (v: number | null) => short(v, "$");
   const period = data.complete ? "In the last 12 months" : `Since ${date(data.since)}`;
   const words = !buys.rows.length && !sells.rows.length ? `${period}, no insider bought or sold shares on the open market.`
-    : `${period}, ${buys.rows.length ? `${people(buys.people)} bought shares worth ${money(buys.value)}` : "nobody bought shares"} and ${sells.rows.length ? `${people(sells.people)} sold shares worth ${money(sells.value)}` : "nobody sold any"} on the open market.`;
+    : `${period}, ${buys.rows.length ? `${people(buys.people)} bought shares${buys.value ? ` worth ${money(buys.value)}` : ""}` : "nobody bought shares"} and ${sells.rows.length ? `${people(sells.people)} sold shares${sells.value ? ` worth ${money(sells.value)}` : ""}` : "nobody sold any"} on the open market.`;
   const list = data.trades.filter((t) => all || t.kind === "Buy" || t.kind === "Sell"), hidden = data.trades.length - data.trades.filter((t) => t.kind === "Buy" || t.kind === "Sell").length;
   const names = months.map((m) => monthOf(m).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }));
   return (

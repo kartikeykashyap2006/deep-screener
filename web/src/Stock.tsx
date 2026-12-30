@@ -62,7 +62,8 @@ export function Stock({ symbol: asked, tab: named = "", companies }: { symbol: s
   const { quote, error: quoteError } = useQuote(symbol);
 
   useEffect(() => { if (symbol) addRecent(symbol); }, [symbol]);
-  document.title = entry ? `${entry.symbol} · ${entry.name}` : "Deep Screener";
+  const tabName = tab && TABS.find(([k]) => k === tab)?.[1];
+  document.title = entry ? `${entry.symbol}${tabName ? ` ${tabName}` : ""} · ${entry.name}` : "Deep Screener";
   if (companies && !entry) return <Unknown symbol={upper} count={companies.length} />;
   if (error) return <p className="notice" role="alert">{error} <button onClick={retry}>Try again</button></p>;
   if (!entry || !company) return <p className="notice">Loading {upper}…</p>;

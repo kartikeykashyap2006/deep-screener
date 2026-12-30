@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { IndexEntry } from "../../shared/types.ts";
 import { getJson } from "./data.ts";
-import { match, plain } from "./market/match.ts";
+import { match, plain, slips } from "./market/match.ts";
 import { go } from "./nav.tsx";
 import { useUser } from "./store.ts";
 import "./market/search.css";
@@ -45,14 +45,19 @@ export function Search({ companies }: { companies: IndexEntry[] }) {
     const metrics = (more?.metrics ?? []).filter((m) => q.length > 1 && (hits(m.name, q) || plain(m.short) === q)).slice(0, 2);
     // Only guess at a typing mistake when nothing fits as typed.
     if (!found.length && !found2.length && !screens.length && !pages.length && !metrics.length) { found = match(stocks, text); if (!found.length) found2 = match(funds, text); }
+    // "aple" is a small company's ticker, but most people who type it mean Apple.
+    else if (found.length < 4 && !found.some((c) => plain(c.name).startsWith(q))) found = [...new Set([...found.slice(0, 1), ...slips(stocks, text).slice(0, 2), ...found])];
     const ticker = text.trim().toUpperCase().replace(/[./]/g, "-"), exact = found2[0]?.symbol === ticker && found[0]?.symbol !== ticker;
     const companyGroup = { title: "Companies", items: found.slice(0, 7).map(company) }, fundGroup = { title: "ETFs", items: found2.slice(0, 4).map(fund) };
+    // "heat" means the heat map more than a company with heat in its name.
+    const first = pages.filter(([, name]) => q.length > 2 && plain(name).startsWith(q)), others = pages.filter((p) => !first.includes(p)), mine = found[0]?.symbol === ticker;
     return [
+      ...(mine ? [] : [{ title: "Pages", items: first.map(pageItem) }]),
       // Typing a fund's exact ticker means that fund, even if companies start with the same letters.
       ...(exact ? [fundGroup, companyGroup] : [companyGroup, fundGroup]),
       { title: "Screens", items: screens.map((s) => ({ key: `r${s.id}`, to: s.to, name: s.name, note: s.line })) },
       { title: "What it means", items: metrics.map((m) => ({ key: `m${m.id}`, to: `/learn?q=${encodeURIComponent(m.name)}`, name: m.name, note: m.help })) },
-      { title: "Pages", items: pages.map(pageItem) },
+      { title: mine || !first.length ? "Pages" : "Other pages", items: (mine ? pages : others).map(pageItem) },
     ].filter((g) => g.items.length);
   }, [companies, text, q, open, more, user.recent, user.screens]);
   const items = groups.flatMap((g) => g.items), chosen = items[at];
@@ -73,6 +78,8 @@ export function Search({ companies }: { companies: IndexEntry[] }) {
     if (!item) return;
     setText(""); setOpen(false); input.current?.blur();
     go(item.to);
+    // The next Tab then starts at the new page instead of nowhere.
+    document.getElementById("main")?.focus({ preventScroll: true });
   };
   const key = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!open) start(); else setAt((n) => (n + (e.key === "ArrowDown" ? 1 : -1) + items.length) % (items.length || 1)); }

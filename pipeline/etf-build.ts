@@ -60,11 +60,13 @@ export function matcher(index: IndexEntry[], listed: [number, string, string, st
     find(h: Holding): string | undefined {
       if (h.kind || !["EC", "EP", "OTHER", "RE"].includes(h.asset)) return undefined;
       const cusip = h.cusip ?? (h.isin?.startsWith("US") || h.isin?.startsWith("CA") ? h.isin.slice(2, 11) : undefined);
-      const hit = known((cusip && cusips[cusip]) || (h.isin && isins.get(h.isin)));
-      if (hit) return hit;
       const names = [h.name, h.title ?? ""].map(companyKey), named = known(h.ticker);
+      const alike = (s: string) => { const own = companyKey(nameOf.get(main.get(s) ?? s) ?? "").split(" ")[0]; return !!own && names.some((n) => n.split(" ")[0] === own); };
+      // A few funds put a US company's number on a foreign one with the same ticker (Roper on Roche), so there the name has to agree too.
+      const hit = known((cusip && cusips[cusip]) || (h.isin && isins.get(h.isin)));
+      if (hit && (!h.isin || /^(US|CA)/.test(h.isin) || funds.has(hit) || alike(hit))) return hit;
       // A ticker alone may belong to a foreign exchange, so the name has to agree as well.
-      if (named && (funds.has(named) || (nameOf.has(main.get(named) ?? "") && names.some((n) => n && n.split(" ")[0] === companyKey(nameOf.get(main.get(named)!)!).split(" ")[0])))) if (!h.country || h.country === "US" || foreignForms.has(main.get(named) ?? "")) return named;
+      if (named && (funds.has(named) || (nameOf.has(main.get(named) ?? "") && alike(named)))) if (!h.country || h.country === "US" || foreignForms.has(main.get(named) ?? "")) return named;
       if (h.asset !== "EC") return undefined;
       const same = names.map((n) => byName.get(n)).find(Boolean);
       return same && (h.country === "US" || foreignForms.has(same)) ? same : undefined;
@@ -72,7 +74,7 @@ export function matcher(index: IndexEntry[], listed: [number, string, string, st
   };
 }
 
-type Prices = { price: Value; priced?: string; since?: string; return1Y: Value; return5Y: Value; dividendYield: Value };
+type Prices = { price: Value; priced?: string; since?: string; return1Y: Value; return5Y: Value; dividendYield: Value; payoutsMissing?: boolean };
 /** Returns count distributions as reinvested. From weekly closes, so a start date can be a few days off. */
 export function readPrices(raw: any, now: number): Prices {
   const none: Prices = { price: null, return1Y: null, return5Y: null, dividendYield: null }, r = raw?.chart?.result?.[0], m = r?.meta;
@@ -94,6 +96,8 @@ export function readPrices(raw: any, now: number): Prices {
     // A year back from the newest payment rather than from today: the latest one is often listed late,
     // and payment dates drift by a few days, so a year from today can miss one or count one twice.
     out.dividendYield = newest > last - 365 * 86400 ? digits(paid.filter((d) => d.date > newest - 355 * 86400).reduce((s, d) => s + d.amount, 0) / price) : 0;
+    // It paid until a year or so ago: more likely that the price site misses the latest payouts than that they stopped.
+    if (out.dividendYield === 0 && newest > last - 1000 * 86400 && paid.length > 1) { out.dividendYield = null; out.payoutsMissing = true; }
   }
   return out;
 }
@@ -178,7 +182,7 @@ export function buildEtfs() {
     const found = e.trust && !report && !note && listings.get(e.cik!) === 1 ? json(`${RAW}/trust/${e.cik}-net.json`) : null, trust = found && Date.now() - Date.parse(found.date) < 300 * 86400e3 ? found : null;
     const entry: EtfEntry & { wholeFund?: true } = {
       symbol: e.symbol, name: e.name, exchange: e.exchange, issuer: issuerOf(e.name, (w) => words.get(w) ?? 0), category: categoryOf(e.name, mix),
-      assets: digits(report?.netAssets ?? trust?.value ?? null, 5), holdings: rows.length || null, price: prices.price, return1Y: prices.return1Y, return5Y: prices.return5Y, dividendYield: prices.dividendYield,
+      assets: digits(report?.netAssets ?? trust?.value ?? null, 5), holdings: rows.length || null, price: prices.price, return1Y: prices.return1Y, return5Y: prices.return5Y, dividendYield: prices.dividendYield, ...(prices.payoutsMissing && { payoutsMissing: true }),
       ...(report && report.classes > 1 && { wholeFund: true as const }),
     };
     const sectors = new Map<string, number>(), countries = new Map<string, number>(), types = new Map<string, number>();

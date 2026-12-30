@@ -8,6 +8,7 @@ import { useUser } from "../store.ts";
 import { Loading, Segments } from "../ui.tsx";
 import { safeUrl, unwrap, useSource } from "./api.ts";
 import { addDays, dayName, today } from "./dates.ts";
+import { mentions } from "./match.ts";
 import "./news.css";
 
 export type Story = NewsItem & { symbols?: string[] };
@@ -92,7 +93,12 @@ function General() {
   return <p className="notice">{reason ?? (error ? "The news isn't available right now." : "No headlines right now.")} <button type="button" onClick={retry}>Try again</button></p>;
 }
 function Mine({ symbols }: { symbols: string[] }) {
-  const asked = symbols.slice(0, MOST), { stories, failed, done, retry } = useWatchNews(asked), catalog = useCatalog();
+  const asked = symbols.slice(0, MOST), { stories: all, failed, done, retry } = useWatchNews(asked), catalog = useCatalog();
+  // The feeds file many stories under companies they don't mention, so a tag stays only where the story does.
+  const stories = useMemo(() => {
+    const names = new Map(catalog.flatMap((c) => [c.symbol, ...c.aliases].map((s) => [s, c.name] as const)));
+    return all.flatMap((s) => { const about = s.symbols!.filter((x) => mentions(s, x, names.get(x) ?? x)); return about.length ? [{ ...s, symbols: about }] : []; });
+  }, [all, catalog]);
   if (!symbols.length) return <p className="notice">Your watchlist is empty. Use the star next to a company's name to add it, and its news will show up here.</p>;
   return (
     <>

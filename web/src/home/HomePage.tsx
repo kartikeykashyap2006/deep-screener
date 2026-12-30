@@ -6,14 +6,14 @@ import { date, fixed, NONE, short } from "../format.ts";
 import { rows, savedPalette, SHADES } from "../market/heat.ts";
 import { SectorTiles } from "../market/HeatMap.tsx";
 import { usePolled, useSource } from "../market/api.ts";
-import { addDays, currentWeek, dayName, today } from "../market/dates.ts";
+import { addDays, currentWeek, dayName, habit, today } from "../market/dates.ts";
 import { dayOf, clock, Stories } from "../market/News.tsx";
 import { LARGE, useExpected, watchedIn } from "../market/reports.ts";
 import { Link } from "../nav.tsx";
 import { READY_SCREENS, runScreen, screenUrl, seriesNeeded, useHistories, type Histories } from "../screens.ts";
 import { indexOf, useScreener, valueOf } from "../screenerData.ts";
 import { useUser } from "../store.ts";
-import { Change, Sparkline, Star } from "../ui.tsx";
+import { Change, OldPrices, Sparkline, Star } from "../ui.tsx";
 import { useWidth } from "../useWidth.ts";
 import "./home.css";
 
@@ -54,6 +54,7 @@ export default function HomePage() {
         </div>
       </Part>
       {error && !data && <p className="notice" role="alert">The company table didn't load, so some parts of this page are missing. <button type="button" onClick={retry}>Try again</button></p>}
+      <OldPrices day={data?.priceDate} />
       {data && <div className="home-pair"><Coming data={data} watched={watched} /><Sectors data={data} /></div>}
       {data && <Movers data={data} />}
       <Headlines />
@@ -130,7 +131,7 @@ function Coming({ data, watched }: { data: ScreenerData; watched: string[] }) {
   const expected = useExpected(data, now, !loading && !events), mine = new Set(watched);
   if (loading) return <Part title="Earnings this week"><div className="home-wait home-block" /></Part>;
   if (events) {
-    const list = events.filter((e) => e.date >= now).map((e) => { const i = indexOf(data, e.symbol); return { ...e, cap: i < 0 ? null : valueOf(data, "marketCap", i), label: i < 0 ? e.name ?? "" : data.name[i], known: i >= 0 }; })
+    const list = events.filter((e) => e.date >= now).map((e) => { const i = indexOf(data, e.symbol); return { ...e, cap: i < 0 ? null : valueOf(data, "marketCap", i), label: i < 0 ? e.name ?? "" : data.name[i], known: i >= 0, when: habit(data.results?.[i], e.date) || e.when }; })
       .filter((e) => e.known && (mine.has(e.symbol) || (e.cap ?? 0) >= LARGE)).sort((a, b) => Number(mine.has(b.symbol)) - Number(mine.has(a.symbol)) || (b.cap ?? 0) - (a.cap ?? 0)).slice(0, 8);
     return (
       <Part title="Earnings this week" more={["/calendar", "Open the calendar"]} note={source && `Dates from ${source}. Your companies first, then the largest.`}>

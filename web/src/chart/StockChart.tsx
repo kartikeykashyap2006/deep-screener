@@ -3,7 +3,7 @@ import { RANGES, type Candles, type Chart, type Range, type Value } from "../../
 import { Picker, useCatalog } from "../compare/Picker.tsx";
 import { compare } from "../compare.ts";
 import { useJson } from "../data.ts";
-import { fixed, percent, short } from "../format.ts";
+import { fixed, percent, short, step } from "../format.ts";
 import { useParam } from "../stock/shared.tsx";
 import { Segments } from "../ui.tsx";
 import { useWidth } from "../useWidth.ts";
@@ -90,7 +90,7 @@ export function StockChart({ symbol, name }: { symbol: string; name?: string }) 
 
   const days = view ? (view.t.at(-1)! - view.t[0]) / 86400 : Infinity, label = useMemo(() => dateLabel(shown, days), [shown, days]);
   const axis = useMemo(() => (i: number) => (view ? label(view.t[i]) : ""), [view, label]);
-  const swing = useMemo(() => (view?.versus ? (v: number) => percent(v, 0, true) : undefined), [view?.versus]);
+  const swing = useMemo(() => (view?.versus ? step : undefined), [view?.versus]);
 
   const readout = (at: number | null, gap: { from: number; to: number } | null): ReactNode => {
     if (!view || !drawn) return null;

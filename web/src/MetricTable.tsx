@@ -50,14 +50,14 @@ function Head({ id, name, help, sort, onSort, num, high, first }: { id: string; 
   );
 }
 
-const Row = memo(function Row({ data, row, columns, extra, extraFirst, picked, onSelect, badge }: { data: ScreenerData; row: number; columns: string[]; extra?: ExtraColumn[]; extraFirst?: boolean; picked: boolean; onSelect?: (symbol: string) => void; badge?: string }) {
+const Row = memo(function Row({ data, row, columns, extra, extraFirst, picked, onSelect, badge, list }: { list?: string; data: ScreenerData; row: number; columns: string[]; extra?: ExtraColumn[]; extraFirst?: boolean; picked: boolean; onSelect?: (symbol: string) => void; badge?: string }) {
   const symbol = data.symbol[row], more = extra?.map((x) => <td key={x.id} className={x.num ? "num" : undefined}>{x.render(row)}</td>);
   return (
     <tr className={picked ? "picked" : undefined}>
       <th scope="row" className="mt-name">
         <span className="mt-who">
           {onSelect && <label className="mt-pick"><input type="checkbox" checked={picked} onChange={() => onSelect(symbol)} aria-label={`Select ${symbol}`} /></label>}
-          <Star symbol={symbol} />
+          <Star symbol={symbol} list={list} />
           <Link to={`/stock/${symbol}`} title={data.name[row]}><b>{symbol}</b>{badge && <em className="mt-badge">{badge}</em>}<span>{data.name[row]}</span></Link>
         </span>
       </th>
@@ -72,7 +72,8 @@ const Row = memo(function Row({ data, row, columns, extra, extraFirst, picked, o
  * `rows` are positions in the screener data. Without `onSort` the table keeps track of sorting itself.
  * Unknown columns are skipped, blanks always sort last, and long lists open 100 rows at a time.
  */
-export function MetricTable({ data, rows, columns, sort, onSort, extra, extraFirst, selected, onSelect, caption, badges }: {
+export function MetricTable({ data, rows, columns, sort, onSort, extra, extraFirst, selected, onSelect, caption, badges, list }: {
+  /** The watchlist its stars belong to, instead of the first one. */ list?: string;
   data: ScreenerData; rows: number[]; columns: string[]; sort?: Sort; onSort?: (s: Sort) => void; extra?: ExtraColumn[]; extraFirst?: boolean;
   selected?: Set<string>; onSelect?: (symbol: string) => void; caption: string; badges?: Map<string, string>;
 }) {
@@ -97,7 +98,7 @@ export function MetricTable({ data, rows, columns, sort, onSort, extra, extraFir
             </tr>
           </thead>
           <tbody>
-            {order.slice(0, limit).map((row) => <Row key={data.symbol[row]} data={data} row={row} columns={shown} extra={extra} extraFirst={extraFirst} picked={selected?.has(data.symbol[row]) ?? false} onSelect={onSelect} badge={badges?.get(data.symbol[row])} />)}
+            {order.slice(0, limit).map((row) => <Row key={data.symbol[row]} list={list} data={data} row={row} columns={shown} extra={extra} extraFirst={extraFirst} picked={selected?.has(data.symbol[row]) ?? false} onSelect={onSelect} badge={badges?.get(data.symbol[row])} />)}
             {!order.length && <tr><td colSpan={width} className="dim">No companies to show.</td></tr>}
           </tbody>
         </table>

@@ -5,8 +5,8 @@ import { fixed } from "../format.ts";
 import { MetricTable, type ExtraColumn } from "../MetricTable.tsx";
 import { go, Link } from "../nav.tsx";
 import { indexOf, useScreener } from "../screenerData.ts";
-import { newId, saveUser, useUser } from "../store.ts";
-import { Change, Empty, Failed, Loading, Sparkline } from "../ui.tsx";
+import { newId, saveUser, unfollow, useUser } from "../store.ts";
+import { Change, Empty, Failed, Loading, removed, Sparkline } from "../ui.tsx";
 import { AlertForm, AlertRow, OPEN_ONLY } from "./Alerts.tsx";
 import { asOf, dayChange, type Quotes } from "./quotes.ts";
 import type { Sort } from "../screens.ts";
@@ -48,9 +48,8 @@ export function ListView({ list, catalog, quotes, error, view, onView, onList, t
   ] : []), [data, quotes]);
   const add = (s: string) => edit(list.id, (w) => (w.symbols.includes(s) ? w : { ...w, symbols: [...w.symbols, s] }));
   const drop = (s: string) => {
-    const before = list.symbols;
-    edit(list.id, (w) => ({ ...w, symbols: w.symbols.filter((x) => x !== s) }));
-    tell(`${s} removed from ${list.name}.`, () => edit(list.id, (w) => (w.symbols.includes(s) ? w : { ...w, symbols: [...w.symbols.slice(0, before.indexOf(s)), s, ...w.symbols.slice(before.indexOf(s))] })));
+    const { alerts, undo } = unfollow(s, list.id);
+    tell(removed(s, list.name, alerts), undo);
   };
   const create = () => {
     // The first free number: after deleting List 3 of 4, counting the lists would give a second List 4.
@@ -77,13 +76,13 @@ export function ListView({ list, catalog, quotes, error, view, onView, onList, t
     </div>
     {editing && (
       <div className="wl-edit">
-        <NameBox key={list.id} name={list.name} onSave={(name) => edit(list.id, (w) => ({ ...w, name }))} />
+        <NameBox key={list.id} name={list.name} onSave={(name) => { let own = name; for (let n = 2; lists.some((w) => w.id !== list.id && w.name.toLowerCase() === own.toLowerCase()); n++) own = `${name} ${n}`; edit(list.id, (w) => ({ ...w, name: own })); }} />
         {lists.length > 1 && <>
           <button type="button" disabled={!at} onClick={() => saveUser((d) => ({ watchlists: moved(d.watchlists, at, -1) }))}>Move earlier</button>
           <button type="button" disabled={at === lists.length - 1} onClick={() => saveUser((d) => ({ watchlists: moved(d.watchlists, at, 1) }))}>Move later</button>
           <button type="button" onClick={remove}>Delete list</button>
         </>}
-        <p className="dim small">{at === 0 ? "This is your first list, so the star on any company adds to it." : `The star on any company adds to your first list, ${lists[0].name}.`}</p>
+        <p className="dim small">{at === 0 ? "This is your first list, so the star on other pages adds to it." : `On other pages, the star adds to your first list, ${lists[0].name}.`}</p>
       </div>
     )}
     <div className="wl-tools">
@@ -132,7 +131,7 @@ export function ListView({ list, catalog, quotes, error, view, onView, onList, t
           })}
         </ul>
       ) : data ? <>
-        {rows.length > 0 && <MetricTable data={data} rows={rows} columns={columns} extra={extra} sort={sort} onSort={setSort} caption={`${list.name}: ${VIEWS[key][0]}`} />}
+        {rows.length > 0 && <MetricTable list={list.id} data={data} rows={rows} columns={columns} extra={extra} sort={sort} onSort={setSort} caption={`${list.name}: ${VIEWS[key][0]}`} />}
         {others.map(([s, main]) => <p key={s} className="dim small"><Link to={linkTo(s)}>{s}</Link> {fixed(quotes[s]?.price)} is another share of {nameOf(main)}, so its figures are under <Link to={linkTo(main)}>{main}</Link>.</p>)}
         {uncovered.length > 0 && <p className="dim small">Only prices are available for {uncovered.map((s, i) => <span key={s}>{i > 0 && ", "}<Link to={linkTo(s)}>{s}</Link> {fixed(quotes[s]?.price)}</span>)}.</p>}
       </> : dataError ? <Failed error="Key numbers aren't available right now." retry={retry} /> : <Loading />}

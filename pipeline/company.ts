@@ -260,6 +260,20 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
       return e !== null && by ? e / by : e;
     });
   }
+  // Alphabet's figures for 2015 give EPS by share class only. Profit over the shares stands in for one missing year between two known ones.
+  const guessed: string[] = [];
+  for (const k of ["epsDiluted", "epsBasic"]) if (annual.rows[k]) {
+    const own = [...annual.rows[k]], profits = annual.rows.netIncome ?? [], counts = annual.rows[k === "epsDiluted" ? "sharesDiluted" : "sharesBasic"] ?? [];
+    const implied = (i: number) => (own[i] && profits[i] && profits[i]! / own[i]! > 0 ? profits[i]! / own[i]! : null);
+    for (let i = 1; i < own.length - 1; i++) {
+      const before = implied(i - 1), after = implied(i + 1);
+      if (own[i] !== null || !profits[i] || !before || !after || Math.abs(Math.log(after / before)) > 0.1) continue;
+      const shares = counts[i] && Math.abs(Math.log(counts[i]! / before)) < 0.15 ? counts[i]! : Math.sqrt(before * after);
+      annual.rows[k][i] = profits[i]! / shares;
+      if (k === "epsDiluted") guessed.push(annual.labels[i]);
+    }
+  }
+  if (guessed.length) (built.notes ??= []).push(`Earnings per share for ${guessed.join(" and ")} ${guessed.length > 1 ? "are" : "is"} worked out from profit and the number of shares, because the report doesn't give one figure for all of them.`);
   for (const k of ["sharesDiluted", "sharesBasic"]) if (annual.rows[k]) annual.rows[k] = annual.rows[k].map((s, i) => {
     const n = annual.rows.netIncome?.[i], e = annual.rows.epsDiluted?.[i] ?? annual.rows.epsBasic?.[i];
     return s && n && e && Math.abs(n / e / s / 1000 - 1) < 0.1 ? s * 1000 : s;
@@ -283,6 +297,11 @@ export async function buildCompany(c: Listed, market: Bar[] | null, today: strin
   const out = computeMetrics({ annual, quarterly, ttm, shares: built.shares, sector, isBank: bank, usdRate: abroad ? built.usdRate : 1, adrRatio: built.adrRatio, rebased: built.rebased, grew: built.grew, merged, issued, ...prices, market, today });
   // Many ordinary companies file interest earned less interest paid under the name a bank uses for its main income.
   if (sector !== "Financials" && sector !== "Real Estate") for (const t of [annual, quarterly, ttm]) { delete t.rows.netInterestIncome; delete t.rows.nonInterestIncome; }
+  // A bank's interest income is what it kept plus what it paid. The line found for it is often one part only (JPMorgan: $28 billion of $193 billion).
+  if (sector === "Financials") for (const t of [annual, quarterly, ttm]) t.rows.interestIncome = t.ends.map((_, i) => {
+    const had = t.rows.interestIncome?.[i] ?? null, kept = t.rows.netInterestIncome?.[i] ?? null, paid = t.rows.interestExpense?.[i] ?? null;
+    return kept !== null && paid !== null && kept > 0 && paid >= 0 && (had === null || had < 0.95 * (kept + paid)) ? kept + paid : had;
+  });
   // The stock page and the screener must agree on debt and profit, also where they had to be worked out.
   for (const [k, value] of Object.entries(out.worked ?? {})) if (value !== null) (ttm.rows[k] ??= [null])[0] ??= value;
   // U-Haul's latest quarter labels a third of its debt. Where the screener takes the whole from an earlier report, so does the page.

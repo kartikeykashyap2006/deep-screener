@@ -122,6 +122,14 @@ export function priceNear(bars: Bar[], date: string): Value {
   return best?.close ?? null;
 }
 
+/** Dividends paid in 12 months. A payment a few days early or late puts five of them, or three, in the same 12 months (Coca-Cola in 2026).
+ *  When neither the year before nor today's dividend on all shares comes near it, the latter is the better figure. */
+export function usualPayout(paid: Value, yearBefore: Value, perShare: Value | undefined, shares: Value): Value {
+  if (paid === null || paid <= 0 || !yearBefore || !perShare || !shares) return paid;
+  const usual = perShare * shares, off = (a: number, b: number) => a / b > 1.17 || a / b < 0.83;
+  return off(paid, usual) && off(paid, yearBefore) && !off(usual, yearBefore) ? usual : paid;
+}
+
 /** Drops one-off specials: payments well above both neighbours, or squeezed in between two normal
  *  ones. Larger payments that come back in the same month nearly every year are regular. The first few
  *  payments of a company say little, so only what is plainly no start of a habit goes: several times the
@@ -457,7 +465,8 @@ export function computeMetrics(x: Input): Output {
     for (const k of ["dividendYearsPaid", "dividendYearsGrown", "dividendRaisedYears10", "dividendCagr5", "dividendCagr10"]) v[k] = null;
     paidByYear = null;
   }
-  v.fcfPayoutRatio = known(out) && out > 0 ? divide(out, t("freeCashFlow")) : null;
+  const paidCash = usualPayout(out, x.annual.rows.dividendsPaid?.at(-1) ?? null, x.adrRatio === undefined ? v.dividendPerShare : null, x.shares);
+  v.fcfPayoutRatio = known(paidCash) && paidCash > 0 ? divide(paidCash, t("freeCashFlow")) : null;
   v.buybackYield = divide(usd(t("buybacks")), cap);
 
   // ---- Yearly figures for custom filters

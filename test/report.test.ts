@@ -1,0 +1,126 @@
+// Slips a full test of the site turned up, so they can't come back.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { plainFundName } from "../pipeline/etf-classify.ts";
+import { matcher, readPrices } from "../pipeline/etf-build.ts";
+import { insiderSummary, settle, type Deal } from "../pipeline/insiders.ts";
+import { usualPayout } from "../pipeline/metrics.ts";
+import { daysMissed, isTradingDay, openDay } from "../shared/days.ts";
+import type { EarningsEvent, Table, UserData } from "../shared/types.ts";
+import { mergeReports, toEvents } from "../worker/finnhub.ts";
+import { toFilings } from "../worker/sec.ts";
+import { step } from "../web/src/format.ts";
+import { habit, nextExpected, nextResults } from "../web/src/market/dates.ts";
+import { mentions, slips } from "../web/src/market/match.ts";
+import { inDollars } from "../web/src/market/reports.ts";
+import { isKnown } from "../web/src/screens.ts";
+import { moves } from "../web/src/stock/checks.ts";
+import { landed } from "../web/src/storeMerge.ts";
+
+const entry = (symbol: string, name: string) => ({ symbol, name, aliases: [], industry: "", years: 10 });
+
+test("a foreign holding with a US company's number needs that company's name too", () => {
+  const find = matcher([entry("ROP", "Roper Technologies, Inc."), entry("NVDA", "NVIDIA Corporation")], [], [], { "776696106": "ROP" }, new Set(), new Map([["CH1499059983", "ROP"]])).find;
+  const held = (name: string, isin: string, cusip?: string) => find({ name, isin, cusip, asset: "EC", issuer: "CORP", country: isin.slice(0, 2), value: 1, weight: 0.01 });
+  assert.equal(held("Roche Holding AG", "CH1499059983", "776696106"), undefined);
+  assert.equal(held("Roche Holding AG", "CH1499059983"), undefined);
+  assert.equal(held("ROPER TECHNOLOGIES INC", "US7766961061", "776696106"), "ROP");
+});
+
+test("a fund whose latest payouts are missing isn't one that pays nothing", () => {
+  const day = 86400, now = Date.UTC(2026, 11, 24) / 1000, fund = (paid: number[]) => readPrices({ chart: { result: [{
+    meta: { regularMarketPrice: 100, regularMarketTime: now, currency: "USD" }, timestamp: Array.from({ length: 60 }, (_, i) => now - (59 - i) * 30 * day),
+    indicators: { quote: [{ close: Array(60).fill(100) }], adjclose: [{ adjclose: Array(60).fill(100) }] }, events: { dividends: Object.fromEntries(paid.map((ago) => [now - ago * day, { date: now - ago * day, amount: 1 }])) },
+  }] } } as never, Date.UTC(2026, 11, 24) / 1000);
+  assert.equal(fund([370, 460, 550]).dividendYield, null); assert.equal(fund([370, 460, 550]).payoutsMissing, true);
+  assert.equal(fund([]).dividendYield, 0);
+  assert.ok(fund([20, 110, 200, 290]).dividendYield! > 0.03);
+});
+
+test("signs the exchange's list has lost come back", () => {
+  assert.equal(plainFundName("Bloomberg 1a??10 Year TIPS ETF"), "Bloomberg 1-10 Year TIPS ETF");
+  assert.equal(plainFundName("MicroSectors -3? Short ETNs"), "MicroSectors -3x Short ETNs");
+  assert.equal(plainFundName("Vanguard S&P 500 ETF"), "Vanguard S&P 500 ETF");
+});
+
+test("five dividend payments in twelve months don't raise the payout", () => {
+  assert.equal(usualPayout(11.23e9, 8.8e9, 2.1, 4.3e9), 2.1 * 4.3e9);
+  assert.equal(usualPayout(9.1e9, 8.8e9, 2.1, 4.3e9), 9.1e9);
+  // Really paid out more, also by the dividend itself.
+  assert.equal(usualPayout(14e9, 8.8e9, 3.2, 4.3e9), 14e9);
+  assert.equal(usualPayout(5e9, null, 2, 1e9), 5e9);
+});
+
+test("a bank's many offers don't push out its reports", () => {
+  const form = [...Array(900).fill("424B2"), "10-Q", ...Array(300).fill("FWP"), "10-K"], n = form.length;
+  const rows = toFilings(1, { filings: { recent: { form, accessionNumber: form.map((_, i) => `0000000001-26-${String(i).padStart(6, "0")}`), primaryDocument: Array(n).fill("a.htm"), filingDate: Array(n).fill("2026-01-02"), reportDate: Array(n).fill(""), acceptanceDateTime: Array(n).fill("2026-01-02T00:00:00Z"), items: Array(n).fill(""), primaryDocDescription: Array(n).fill("") } } });
+  assert.deepEqual(rows.map((r) => r.form).filter((f) => f.startsWith("10-")), ["10-Q", "10-K"]);
+  assert.ok(rows.length < 100);
+});
+
+test("market holidays aren't days to report", () => {
+  assert.equal(isTradingDay("2027-01-18"), false); assert.equal(isTradingDay("2027-01-19"), true); assert.equal(isTradingDay("2027-01-16"), false);
+  assert.equal(openDay("2027-02-15"), "2027-02-16"); assert.equal(openDay("2027-02-12"), "2027-02-12");
+  assert.deepEqual(nextExpected("2027-01-18b", "2026-12-30"), { date: "2027-01-19", when: "before" });
+  // Christmas Day and a weekend in between don't count as missed.
+  assert.equal(daysMissed("2026-12-24", "2026-12-29"), 1); assert.equal(daysMissed("2026-12-24", "2026-12-31"), 3); assert.equal(daysMissed("2026-12-29", "2026-12-30"), 0);
+});
+
+test("every page shows the same next results", () => {
+  const own = "2027-01-12b 2027-04-13b", listed = [{ date: "2027-01-14", when: "after" as const, epsActual: null }];
+  assert.deepEqual(nextResults(listed, own, "2026-12-30"), { date: "2027-01-14", when: "before", sure: true });
+  assert.deepEqual(nextResults([], own, "2026-12-30"), { date: "2027-01-12", when: "before", sure: false });
+  assert.deepEqual(nextResults(undefined, "", "2026-12-30"), null);
+  assert.equal(habit(undefined, "2027-01-14"), "");
+});
+
+test("estimates in another currency are left out", () => {
+  const e: EarningsEvent = { symbol: "KSPI", date: "2027-02-20", when: "", epsEstimate: 1500, epsActual: null, revenueEstimate: 1.23e12, revenueActual: null };
+  assert.equal(inDollars(e, 8e9).revenueEstimate, null); assert.equal(inDollars(e, 8e9).epsEstimate, null);
+  assert.equal(inDollars({ ...e, revenueEstimate: 2.2e9 }, 8e9).revenueEstimate, 2.2e9);
+  assert.equal(inDollars(e, null).revenueEstimate, 1.23e12);
+});
+
+test("Berkshire's B share gets its own earnings per share", () => {
+  const [e] = toEvents({ earningsCalendar: [{ symbol: "BRK.B", date: "2027-02-20", epsEstimate: 9253.77, epsActual: null }] });
+  assert.ok(Math.abs(e.epsEstimate! - 6.169) < 0.001);
+  assert.equal(mergeReports("BRK-B", [], [{ period: "2026-09-30", actual: 9000, estimate: 5, year: 2026, quarter: 3 }])[0].epsActual, 6);
+  assert.equal(toEvents({ earningsCalendar: [{ symbol: "NVR", date: "2027-01-28", epsEstimate: 120 }] })[0].epsEstimate, 120);
+});
+
+test("getting out of a loss isn't a year of growth, as in the screener", () => {
+  const t = { ends: ["2022-12-31", "2023-12-31", "2024-12-31"], labels: ["2022", "2023", "2024"], rows: { epsDiluted: [-0.27, 2.9, 5.5] } } as unknown as Table;
+  assert.deepEqual(moves(t, "epsDiluted"), [null, 0, 1]);
+});
+
+test("a filter without a readable number can't be applied", () => {
+  assert.equal(isKnown({ type: "years", id: "revenue", test: "grew", than: NaN, atLeast: 5, of: 10 }), false);
+  assert.equal(isKnown({ type: "years", id: "revenue", test: "grew", than: -0.05, atLeast: 5, of: 10 }), true);
+});
+
+test("a change the server has already saved is recognised", () => {
+  const sent = { updatedAt: 5, watchlists: [{ id: "main", name: "W", symbols: ["KO"] }] } as unknown as UserData;
+  assert.ok(landed(sent, { ...sent, updatedAt: 9 })); assert.ok(!landed({ ...sent, watchlists: [] }, sent)); assert.ok(!landed(null, sent));
+});
+
+test("a slip in a big company's name still finds it", () => {
+  const list = [entry("AAPL", "Apple Inc."), entry("APLE", "Apple Hospitality REIT, Inc."), entry("SPLS", "Staples, Inc.")];
+  assert.equal(slips(list, "aple")[0].symbol, "AAPL");
+});
+
+test("news counts only when it mentions the company", () => {
+  const says = (title: string, symbol: string, name: string) => mentions({ title }, symbol, name);
+  assert.ok(says("Apple's new phone sells well", "AAPL", "Apple Inc.")); assert.ok(says("iPhone sales rise", "AAPL", "Apple Inc.")); assert.ok(!says("Three chip stocks to watch", "AAPL", "Apple Inc."));
+  assert.ok(says("Coke raises prices", "KO", "The Coca-Cola Company")); assert.ok(!says("American Airlines cuts routes", "AXP", "American Express Company"));
+  assert.ok(!says("What to know about F-series bonds", "F", "Ford Motor Company")); assert.ok(says("Shares of (F) slip", "F", "Ford Motor Company"));
+});
+
+test("small steps on a comparison keep their decimals", () => {
+  assert.deepEqual([0, 0.002, 0.005, 0.0025, 0.1, -0.05].map(step), ["0%", "+0.2%", "+0.5%", "+0.25%", "+10%", "-5%"]);
+});
+
+test("one seller found in two sources is one person", () => {
+  const deal = (owner: string, date: string): Deal => ({ cik: 1, date, filed: date, owner, name: "A", role: "Director", far: false, buy: false, shares: 100, value: 1000, planned: false, accn: date, fix: false });
+  const own = insiderSummary(settle([deal("1214156", "2026-04-01"), deal("0001214156", "2026-10-01")]), "2026-12-30");
+  assert.deepEqual(own.years?.sellers, [1]);
+});

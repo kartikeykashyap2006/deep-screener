@@ -2,8 +2,10 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Value } from "../../shared/types.ts";
 import type { MetricKind } from "../../shared/metrics.ts";
-import { fixed, NONE, percent, short } from "./format.ts";
-import { isWatched, toggleWatched, useUser } from "./store.ts";
+import { daysMissed } from "../../shared/days.ts";
+import { date, fixed, NONE, percent, short } from "./format.ts";
+import { getUser, isWatched, toggleWatched, unfollow, useUser } from "./store.ts";
+import { tell } from "./watchlist/undo.tsx";
 
 /** Shows a screener metric the way its kind asks for. */
 export function show(v: Value | undefined, kind: MetricKind): string {
@@ -55,13 +57,26 @@ export const Loading = ({ what = "Loading…" }: { what?: string }) => <p classN
 export const Failed = ({ error, retry }: { error: string; retry?: () => void }) => <p className="notice" role="alert">{error} {retry && <button onClick={retry}>Try again</button>}</p>;
 export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => <div className="empty"><h2>{title}</h2>{children}</div>;
 
-export function Star({ symbol }: { symbol: string }) {
-  const on = isWatched(useUser(), symbol);
+/** Adds to the first watchlist or takes off it, or the one given. */
+export function Star({ symbol, list }: { symbol: string; list?: string }) {
+  const user = useUser(), to = user.watchlists.find((w) => w.id === list) ?? user.watchlists[0], on = !!to && isWatched(user, symbol, to.id), name = to?.name ?? "Watchlist";
+  const press = () => {
+    if (!to) return;
+    if (on) { const { alerts, undo } = unfollow(symbol, to.id); tell(removed(symbol, name, alerts), undo); }
+    else { toggleWatched(symbol, to.id); tell(`${symbol} added to ${name}.`, () => { if (isWatched(getUser(), symbol, to.id)) toggleWatched(symbol, to.id); }); }
+  };
   return (
-    <button type="button" className="star" aria-pressed={on} aria-label={on ? `Remove ${symbol} from watchlist` : `Add ${symbol} to watchlist`} onClick={(e) => { e.stopPropagation(); toggleWatched(symbol); }}>
+    <button type="button" className="star" aria-pressed={on} aria-label={on ? `Remove ${symbol} from ${name}` : `Add ${symbol} to ${name}`} title={on ? `On ${name}` : `Add to ${name}`} onClick={(e) => { e.stopPropagation(); press(); }}>
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" /></svg>
     </button>
   );
+}
+export const removed = (symbol: string, list: string, alerts: number) => `${symbol} removed from ${list}${alerts ? `, with its ${alerts === 1 ? "price alert" : `${alerts} price alerts`}` : ""}.`;
+
+/** Says so when the saved prices are more than a day behind, for example after a failed update. */
+export function OldPrices({ day }: { day: string | undefined }) {
+  const behind = day ? daysMissed(day, new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" })) : 0;
+  return behind < 2 ? null : <p className="old-prices small" role="status">These prices are from the close on {date(day!)}, {behind} trading days behind. The daily update is late.</p>;
 }
 
 /** Saves a table as a file that opens in Excel or Google Sheets. */

@@ -1,7 +1,9 @@
 // Plain rules that say who runs a fund and what kind of fund it is, from its name and what it holds.
 
 /** The exchange's name for a fund without its legal wrapping. */
-export const plainFundName = (s: string) => s.replace(/\s+/g, " ").replace(/^Common (Shares|Units) of Beneficial Interest of (the )?/i, "").replace(/ - (Common Shares|Shares) of Beneficial Interest.*$/i, "").trim();
+export const plainFundName = (s: string) => s.replace(/\s+/g, " ").replace(/^Common (Shares|Units) of Beneficial Interest of (the )?/i, "").replace(/ - (Common Shares|Shares) of Beneficial Interest.*$/i, "")
+  // Signs the exchange's list has lost: "1a??10 Year" and "-3? Short".
+  .replace(/(\d)[a-zâ]?\?{2,}(\d)/g, "$1-$2").replace(/(\d)\?(?= )/g, "$1x").trim();
 /** Two spellings of one fund's name give the same key. */
 export const matchKey = (s: string) => s.replace(/&amp;/g, "&").toLowerCase().replace(/[®™]/g, "").replace(/\b(etf|fund|trust|the|shares|series|u\.?s\.?)\b/g, "").replace(/[^a-z0-9]/g, "");
 /** A company name without its legal form, so "NVIDIA CORP" and "NVIDIA Corporation" agree. */
